@@ -87,6 +87,9 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 			text = "Week %d done! Week score %.0f (best %.0f)" % [campaign.week, campaign.week_score, campaign.best_week]
 		else:
 			text = "Next: %s, with %d credits" % [Campaign.DAYS[campaign.day].title, campaign.credits]
+		if grade.won:
+			list.add_child(UiTheme.label("Credits left %d  x %d  (10 + %d stars)  =  %d credits" % [campaign.last_left,
+				campaign.last_multiplier, campaign.last_multiplier - 10, campaign.last_left * campaign.last_multiplier], 18, UiTheme.ACCENT, true))
 		var label := UiTheme.label(text, 18, UiTheme.HIGHLIGHT, true)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(label)

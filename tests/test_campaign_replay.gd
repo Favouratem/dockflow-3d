@@ -98,16 +98,20 @@ func test_the_campaign_week() -> void:
 	check(monday.difficulty == "easy" and monday.weather == "clear" and monday.door == "manual")
 	check(not monday.has("carry"), "Monday starts fresh")
 	check(Campaign.DAYS[2].weather == "snow" and Campaign.DAYS[3].start == 14 and Campaign.DAYS[4].difficulty == "rush_hour")
-	# A won day carries its credits and upgrades.
+	# A won day carries its credits, times 10 plus its stars, and its upgrades.
 	var sim := Simulation.new(ScenarioConfig.game("easy", 1, false))
 	sim.run()
 	check(sim.grade().won, "an easy calm shift is won by the automatic rules")
 	sim.credits = 123
 	sim.upgrades[Market.SPEED] = 1
+	var stars: int = sim.grade().stars
 	check(c.finish_day(sim))
-	check(c.day == 1 and c.credits == 123 and c.upgrades == {Market.SPEED: 1})
+	var carried := 123 * (10 + stars)
+	check(c.day == 1 and c.credits == carried and c.upgrades == {Market.SPEED: 1}, str(c.credits))
+	check(c.last_left == 123 and c.last_multiplier == 10 + stars)
+	check(Campaign.credit_multiplier(0) == 10 and Campaign.credit_multiplier(3) == 13)
 	var tuesday := c.options_for_day({})
-	check(tuesday.carry.credits == 123 and tuesday.carry.upgrades[Market.SPEED] == 1)
+	check(tuesday.carry.credits == carried and tuesday.carry.upgrades[Market.SPEED] == 1)
 	check(tuesday.seed != monday.seed)
 	# A lost day does not move the week on.
 	var lost := Simulation.new(ScenarioConfig.game("normal", 1))

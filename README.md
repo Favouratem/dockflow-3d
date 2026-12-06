@@ -32,7 +32,8 @@ S the settings (sound, volumes, start speed, player name), T the tutorial, Esc q
 
 **Campaign** (W): a week of five shifts. Monday is calm (Easy, clear sky), Tuesday normal, Wednesday snows all day,
 Thursday is the late shift (14:00-22:00, into the dark) and Friday is rush hour. The credits left at the end of a
-day and the market upgrades bought carry over to the next day. A day needs at least one star to move on; a lost
+won day are multiplied by 10 plus the day's stars (200 credits and 2 stars carry 2400 credits), and they carry over
+to the next day with the market upgrades bought. A day needs at least one star to move on; a lost
 day is played again. After Friday the week's score is the sum of its days. Saved in `campaign.json`.
 
 **Replays** (V): every finished shift is recorded (`replays/*.json`, the newest 20): its options, seed and the
