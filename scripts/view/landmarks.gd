@@ -15,9 +15,13 @@ const HOUSE_BLOCKS := ["Block_2", "Block_4", "Block_3"]
 const TREES := ["Block_4/Trees/Firtree", "Block_4/Trees/Firtree_1", "Block_4/Trees/Firtree_2", "Block_4/Trees/Firtree_4", "Block_4/Trees/Firtree_47"]
 const CARS := ["Cars/CAR_03", "Cars/Car_04", "Cars/CAR_03_2", "Cars/Car_04_3", "Cars/CAR_03_1_2"]
 
+const LIGHTHOUSE := "res://assets/fab/lighthouse/scene.gltf"
+const FACADE_TEXTURES := {"brick": "brick", "school": "brick"}  ## bodies that get a wall texture
+
 var root: Node3D
 var inst: Instancer
 var rng: RandomNumberGenerator
+var _colours := {}  ## box key -> colour, for the facades
 
 
 func _init(parent: Node3D, instancer: Instancer, random: RandomNumberGenerator) -> void:
@@ -29,16 +33,23 @@ func _init(parent: Node3D, instancer: Instancer, random: RandomNumberGenerator) 
 func register_templates() -> void:
 	for i in BUILDING_COLOURS.size():
 		inst.register_box("wall%d" % i, Models.material(BUILDING_COLOURS[i]))
+		_colours["wall%d" % i] = BUILDING_COLOURS[i]
 	var colours := {
 		"glass": GLASS, "glass_dark": GLASS_DARK, "roof": ROOF, "white": Color8(244, 244, 240),
 		"red": Color8(200, 40, 40), "navy": Color8(30, 46, 90), "school": Color8(232, 168, 64),
 		"brick": Color8(170, 70, 56), "lot": Color8(64, 66, 70), "park": Color8(116, 170, 86),
-		"path": Color8(214, 200, 170), "sand": Color8(222, 204, 150), "wood": Color8(150, 106, 66),
+		"path": Color8(204, 202, 196), "sand": Color8(222, 204, 150), "wood": Color8(150, 106, 66),
 		"court_green": Color8(70, 150, 80), "court_red": Color8(180, 76, 60), "bus": Color8(246, 196, 30),
 		"dark": Color8(40, 42, 48), "blue_toy": Color8(50, 120, 220), "orange_toy": Color8(240, 120, 30),
 	}
 	for key in colours:
 		inst.register_box(key, Models.material(colours[key]))
+		_colours[key] = colours[key]
+	_colours["brick"] = Color8(255, 236, 226)  # the brick texture brings its own colour
+	_colours["school"] = Color8(255, 214, 150)
+	inst.register_box("lawn", Materials.ground("lawn", Color8(225, 255, 190), 0.16))
+	inst.register_box("stone", Materials.surface("stone", Color.WHITE, 0.2))
+	_register_round_trees()
 	_register_mesh("disc_asphalt", _cylinder(1.0, 1.0), Color8(60, 62, 66))
 	_register_mesh("disc_grass", _cylinder(1.0, 1.0), Color8(110, 168, 84))
 	for block in HOUSE_BLOCKS:
@@ -75,6 +86,8 @@ func block(lot: Rect2, kind: String) -> void:
 
 func tree(at: Vector3, scale := 1.0) -> void:
 	var key: String = TREES[rng.randi_range(0, TREES.size() - 1)]
+	if rng.randf() < 0.75:  # mostly round, leafy trees, like the reference
+		key = "round_tree%d" % rng.randi_range(0, 2)
 	var s := rng.randf_range(0.8, 1.3) * scale
 	inst.add(key, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), at), 0.0, 0.0, true)
 
@@ -162,7 +175,7 @@ func _police(lot: Rect2) -> void:
 
 ## The SCHOOL: L-shaped three-storey building, football and basketball courts, buses.
 func _school(lot: Rect2) -> void:
-	_base(lot, "park")
+	_base(lot, "lawn")
 	var at := Vector3(lot.position.x + lot.size.x * 0.3, 0, lot.position.y + lot.size.y * 0.3)
 	_building(at, Vector3(lot.size.x * 0.45, 12.0, lot.size.y * 0.28), "school", "glass_dark", 4.0)
 	_building(at + Vector3(-lot.size.x * 0.12, 0, lot.size.y * 0.25), Vector3(lot.size.x * 0.2, 12.0, lot.size.y * 0.3), "school", "glass_dark", 4.0)
@@ -176,7 +189,7 @@ func _school(lot: Rect2) -> void:
 
 ## Suburban houses from the city pack, with gardens and trees.
 func _houses(lot: Rect2) -> void:
-	_base(lot, "park")
+	_base(lot, "lawn")
 	var cols := maxi(1, int(lot.size.x / 34.0))
 	var rows := maxi(1, int(lot.size.y / 34.0))
 	for i in cols:
@@ -191,7 +204,7 @@ func _houses(lot: Rect2) -> void:
 
 
 func _apartments(lot: Rect2) -> void:
-	_base(lot, "park")
+	_base(lot, "lawn")
 	var n := 2 if lot.size.x < 90 else 3
 	for i in n:
 		var w := lot.size.x / n
@@ -203,7 +216,7 @@ func _apartments(lot: Rect2) -> void:
 
 
 func _park(lot: Rect2, fountain: bool) -> void:
-	_base(lot, "park")
+	_base(lot, "lawn")
 	var c := _centre(lot)
 	inst.add_box("path", c + Vector3(0, 0.0, 0), Vector3(lot.size.x, 0.1, 5.0), 0.0, 0.0, 0.0, false)
 	inst.add_box("path", c + Vector3(0, 0.0, 0), Vector3(5.0, 0.1, lot.size.y), 0.0, 0.0, 0.0, false)
@@ -252,10 +265,7 @@ func _waterfront(lot: Rect2) -> void:
 ## The lake in the north-west corner, its shore, the arched bridge carrying the north main
 ## road over it, a lighthouse island, a yacht and a pier.
 func lake(area: Rect2, road_z: float, road_half: float) -> void:
-	var water := StandardMaterial3D.new()
-	water.albedo_color = Color8(52, 128, 196)
-	water.roughness = 0.08
-	water.metallic = 0.25
+	var water := Materials.water()
 	var sand := Models.material(Color8(222, 204, 150))
 	var corner := 40.0
 	var body := Rect2(area.position, area.size - Vector2(0, corner))
@@ -304,44 +314,22 @@ func _bridge(area: Rect2, road_z: float, road_half: float) -> void:
 
 
 func _lighthouse(at: Vector3) -> void:
-	for ring in [[18.0, -0.13, "sand"], [13.0, -0.05, "grass"]]:
+	for ring in [[18.0, -0.13, "stone"], [13.0, -0.05, "grass"]]:
 		var disc := MeshInstance3D.new()
 		disc.mesh = _cylinder(ring[0], 0.3)
-		disc.material_override = Models.material(Color8(222, 204, 150) if ring[2] == "sand" else Color8(110, 168, 84))
+		disc.material_override = Materials.surface("stone", Color.WHITE, 0.2) if ring[2] == "stone" else Materials.ground("lawn", Color8(225, 255, 190), 0.16)
 		disc.position = at + Vector3(0, ring[1], 0)
 		root.add_child(disc)
-	var y := 0.0
-	for i in 7:
-		var band := MeshInstance3D.new()
-		var mesh := CylinderMesh.new()
-		mesh.bottom_radius = 3.4 - i * 0.18
-		mesh.top_radius = 3.4 - (i + 1) * 0.18
-		mesh.height = 3.0
-		band.mesh = mesh
-		band.material_override = Models.material(Color8(200, 40, 40) if i % 2 == 0 else Color8(245, 245, 240))
-		band.position = at + Vector3(0, y + 1.5, 0)
-		root.add_child(band)
-		y += 3.0
-	_mesh_box(at + Vector3(0, y + 0.2, 0), Vector3(4.6, 0.4, 4.6), Models.material(Color8(40, 42, 48)))
-	var lamp := MeshInstance3D.new()
-	lamp.mesh = _cylinder(1.6, 2.4)
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color8(255, 236, 160)
-	glow.emission_enabled = true
-	glow.emission = Color8(255, 220, 120)
-	glow.emission_energy_multiplier = 2.0
-	lamp.material_override = glow
-	lamp.position = at + Vector3(0, y + 1.6, 0)
-	root.add_child(lamp)
-	var cap := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 2.2
-	cone.height = 2.2
-	cap.mesh = cone
-	cap.material_override = Models.material(Color8(200, 40, 40))
-	cap.position = at + Vector3(0, y + 3.9, 0)
-	root.add_child(cap)
+	var model := Models.scene(LIGHTHOUSE)
+	var height := Models.bounds(model).size.y
+	model.scale = Vector3.ONE * (24.0 / height)
+	model.rotation.x = PI  # the pack's model stands on its lamp room
+	var holder := Node3D.new()
+	holder.add_child(model)
+	var tower := Models.pivot(holder)
+	tower.position = at + Vector3(0, 0.1, 0)
+	tower.rotation.y = PI * 0.75
+	root.add_child(tower)
 
 
 func _yacht(at: Vector3, yaw: float, scale := 1.0) -> void:
@@ -389,12 +377,16 @@ func roundabout(at: Vector3) -> void:
 
 ## A building: body, a band of windows on every floor, a roof cap.
 func _building(at: Vector3, size: Vector3, body: String, windows := "glass_dark", floor_height := 3.6) -> void:
-	inst.add_box(body, at, size)
-	var y := 1.6
-	while y + 1.4 < size.y:
-		inst.add_box(windows, at + Vector3(0, y, 0), Vector3(size.x + 0.12, 1.3, size.z + 0.12), 0.0, 0.0, 0.0, false)
-		y += floor_height
+	var key := "facade %s %s %.1f" % [body, windows, floor_height]
+	if not inst.has(key):
+		var curtain := body == "glass" or body == "glass_dark"
+		var glass: Color = _colours[windows] if not curtain else (GLASS if body == "glass" else GLASS_DARK)
+		inst.register_box(key, Materials.facade(_colours[body], glass, floor_height, curtain, FACADE_TEXTURES.get(body, "")))
+	inst.add_box(key, at, size)
 	inst.add_box("roof", at + Vector3(0, size.y, 0), Vector3(size.x + 0.5, 0.6, size.z + 0.5))
+	# Rooftop plant on taller blocks, as in the reference.
+	if size.y > 14.0 and size.x > 14.0 and size.z > 14.0:
+		inst.add_box("dark", at + Vector3(size.x * 0.2, size.y + 0.6, -size.z * 0.15), Vector3(4.0, 1.8, 3.0))
 
 
 func _helipad(at: Vector3, radius: float) -> void:
@@ -499,6 +491,37 @@ func _lengthwise(model: Node3D) -> Node3D:
 		holder.rotation.y = PI / 2.0
 		return Models.pivot(holder)
 	return model
+
+
+## Three round, low-poly trees: a trunk and a crown of faceted spheres with the foliage shader.
+func _register_round_trees() -> void:
+	var leaves := Materials.foliage(Color8(70, 140, 48), Color8(128, 178, 58))
+	var bark := Models.material(Color8(110, 78, 52))
+	var crowns := [[[0, 6.0, 0, 3.2]], [[0, 5.4, 0, 2.6], [0.9, 7.4, 0.4, 2.0]], [[0, 5.0, 0, 2.4], [-1.2, 6.6, 0.3, 2.1], [1.0, 7.0, -0.6, 1.8]]]
+	for i in crowns.size():
+		var tree_node := Node3D.new()
+		var trunk := MeshInstance3D.new()
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.top_radius = 0.22
+		trunk_mesh.bottom_radius = 0.32
+		trunk_mesh.height = 4.6
+		trunk_mesh.radial_segments = 6
+		trunk.mesh = trunk_mesh
+		trunk.material_override = bark
+		trunk.position.y = 2.3
+		tree_node.add_child(trunk)
+		for c in crowns[i]:
+			var crown := MeshInstance3D.new()
+			var ball := SphereMesh.new()
+			ball.radius = c[3]
+			ball.height = c[3] * 1.8
+			ball.radial_segments = 8
+			ball.rings = 5
+			crown.mesh = ball
+			crown.material_override = leaves
+			crown.position = Vector3(c[0], c[1], c[2])
+			tree_node.add_child(crown)
+		inst.register("round_tree%d" % i, tree_node)
 
 
 func _cylinder(radius: float, height: float) -> CylinderMesh:

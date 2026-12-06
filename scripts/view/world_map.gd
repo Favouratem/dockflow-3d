@@ -78,7 +78,7 @@ func _register_templates() -> void:
 	var tex := Models.ROADS + "Textures/"
 	_inst.register_box("asphalt", _textured(tex + "T_Street_Asphalt_BC.png", 0.25))
 	_inst.register_box("paving", _textured(tex + "T_Street_Paving_BC.png", 0.33))
-	_inst.register_box("grass", Models.material(Surroundings.GRASS))
+	_inst.register_box("grass", Materials.ground("grass_flowers", Color8(235, 255, 205), 0.1))
 	_inst.register_box("white", Models.material(Color8(240, 240, 232)))
 	_inst.register_box("yellow", Models.material(Color8(240, 196, 40)))
 	_inst.register_box("lamp", Models.material(Color8(70, 74, 80)))
@@ -193,8 +193,21 @@ func _pave_streets() -> void:
 					while p < span.y - 4.0:
 						_lamp(street, p, side * (half + 0.8))
 						p += 32.0
+				_street_trees(street, span, side * (half + SIDEWALK + 1.6))
 	for r in roundabouts:
 		_landmarks.roundabout(Vector3(r.x, 0, r.y))
+
+
+## A row of trees just inside the block, along a sidewalk, as in the reference picture.
+func _street_trees(street: Dictionary, span: Vector2, offset: float) -> void:
+	var p: float = span.x + 9.0
+	while p < span.y - 9.0:
+		var at := Vector3(p, 0.07, street.at + offset) if street.ew else Vector3(street.at + offset, 0.07, p)
+		var in_lake := at.x < LAKE_EDGE_X + 6.0 and at.z < LAKE_EDGE_Z + 6.0
+		var on_site := site.grow(4.0).has_point(Vector2(at.x, at.z))
+		if not in_lake and not on_site:
+			_landmarks.tree(at, 1.15)
+		p += _rng.randf_range(14.0, 19.0)
 
 
 ## The roads crossing this one, within both their stretches.

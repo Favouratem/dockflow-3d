@@ -76,6 +76,8 @@ func _templates() -> void:
 	_inst.register("box", Models.warehouse("box4.fbx", Models.CARDBOARD))
 	_inst.register("box_small", Models.warehouse("box1.fbx", Models.CARDBOARD.darkened(0.1)))
 	_inst.register_box("line", Models.material(LINE_YELLOW))
+	_inst.register_box("bay_in", Models.material(INBOUND_BLUE))
+	_inst.register_box("bay_out", Models.material(EXIT_RED))
 	_inst.register_box("beam", Models.material(BEAM_ORANGE))
 	_inst.register_box("belt", Models.material(Color8(40, 42, 46)))
 	_inst.register_box("frame", Models.material(Models.STEEL))
@@ -140,6 +142,9 @@ func _wall_segment(from: Vector3, to: Vector3, windows := false) -> void:
 		var piece := Models.warehouse("Wallwindow.fbx" if with_window else "Wall.fbx", Models.CONCRETE)
 		piece.scale = Vector3(a.distance_to(b) / 10.0, WALL_HEIGHT / 11.0, 1.0)
 		piece.position = (a + b) / 2.0
+		for mesh: MeshInstance3D in piece.find_children("*", "MeshInstance3D", true, false):
+			if not String(mesh.name).to_lower().contains("glass"):
+				mesh.material_override = Materials.facade(Color8(176, 182, 190), Color8(60, 88, 120), 5.0)
 		if absf(to.x - from.x) < 0.01:
 			piece.rotation.y = PI / 2.0
 		add_child(piece)
@@ -164,10 +169,17 @@ func _make_door(cell: Vector2i, side: int, sign_colour: Color, text: String) -> 
 	panel.add_child(label)
 	for dx in [-3.6, 3.6]:
 		_box("Bollard", Vector3(0.35, 1.1, 0.35), layout.cell_to_world(cell) + Vector3(dx, 0.55, side * 1.8), LINE_YELLOW)
-	# Bay markings on the yard: lane lines guiding the trucks back in.
-	for dx in [-2.4, 2.4]:
-		var line_at := layout.cell_to_world(cell) + Vector3(dx, 0.0, side * 9.0)
-		_inst.add_box("line", line_at, Vector3(0.2, 0.03, 14.0), 0.0, 0.0, 0.0, false)
+	# Bay markings on the yard, blue for deliveries and red for exits as in the reference:
+	# lane lines guiding the trucks back in, and an arrow pointing to the door.
+	var bay := "bay_in" if side < 0 else "bay_out"
+	for dx in [-2.6, 2.6]:
+		var line_at := layout.cell_to_world(cell) + Vector3(dx, 0.0, side * 11.0)
+		_inst.add_box(bay, line_at, Vector3(0.3, 0.03, 20.0), 0.0, 0.0, 0.0, false)
+	var arrow := layout.cell_to_world(cell) + Vector3(0, 0.0, side * 16.0)
+	_inst.add_box("line", arrow, Vector3(0.5, 0.035, 5.0), 0.0, 0.0, 0.0, false)
+	for turn in [-0.7, 0.7]:
+		var tip := arrow - Vector3(0, 0, side * 2.0) + Vector3(sign(turn) * 0.75, 0, side * 0.75)
+		_inst.add_box("line", tip, Vector3(0.5, 0.035, 2.4), turn, 0.0, 0.0, false)
 
 
 ## A run of pallet racking: 4 m bays, stock on four levels, beams in orange.

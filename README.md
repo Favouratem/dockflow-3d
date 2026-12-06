@@ -56,11 +56,14 @@ godot --path .
   outbound the south main road to the east. `travel_time(arrival_route(...))` tells the simulation when a truck must set
   off to arrive on time; until the simulation is ported, a demo keeps trucks coming and going.
 - `scripts/view/city_traffic.gd` drives light traffic, cars and buses, round the streets as scenery.
+- `shaders/` and `scripts/view/materials.gd`: a facade shader that draws a window grid on every floor of any box
+  (glass towers, brick, plain walls), animated lake water, tree crowns that sway and vary in colour, and grass ground
+  that hides texture repeats from high above.
 - The simulation will be ported to `scripts/sim`. The 227 tests of the Python version are its specification.
 
 ## Assets
 
-The scene uses seven Fab packs, kept in `assets/fab/` and stored with Git LFS:
+The scene uses these Fab packs, kept in `assets/fab/` and stored with Git LFS:
 
 | Pack | Folder | Used for |
 |---|---|---|
@@ -71,10 +74,13 @@ The scene uses seven Fab packs, kept in `assets/fab/` and stored with Git LFS:
 | City Props Collection vol. 1 | `assets/fab/props` | street lights, benches, bins, hydrants, post boxes |
 | Water fountain (tiered) | `assets/fab/fountain` | fountains in the parks and roundabouts |
 | Rain drops circles | `assets/fab/rain` | kept for the weather, later |
+| Lighthouse | `assets/fab/lighthouse` | the lighthouse on the lake |
+| Grass Flowers, Uncut Grass, Brick, Stone, 10 2K Space PBR (metal panel) | `assets/fab/materials` | ground, lawns, brick walls, the lighthouse island (1024 px copies) |
 
 They are under the Fab Standard License: use in the game is allowed, but the raw files may not be
 redistributed, so keep this repository private. `tools/copy_fab_assets.ps1` copies the packs again
-from the Epic Games Launcher's Fab library. The warehouse pack was downloaded without its textures,
+from the Epic Games Launcher's Fab library, and `tools/copy_fab_materials.py` copies the surface
+textures (scaled down to 1024 px) and the lighthouse. The warehouse pack was downloaded without its textures,
 so `scripts/view/models.gd` gives its meshes flat colours.
 
 `scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the hall; `surroundings.gd` the

@@ -9,7 +9,7 @@
 [ext_resource type="Script" path="res://scripts/view/city_traffic.gd" id="7_cars"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
-sky_top_color = Color(0.38, 0.55, 0.78, 1)
+sky_top_color = Color(0.32, 0.55, 0.86, 1)
 sky_horizon_color = Color(0.9, 0.8, 0.68, 1)
 ground_bottom_color = Color(0.2, 0.2, 0.22, 1)
 ground_horizon_color = Color(0.7, 0.75, 0.8, 1)
@@ -21,10 +21,15 @@ sky_material = SubResource("sky_mat")
 background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 3
-ambient_light_energy = 0.8
+ambient_light_energy = 0.65
 tonemap_mode = 2
+tonemap_exposure = 1.08
 ssao_enabled = true
+ssil_enabled = true
 glow_enabled = true
+adjustment_enabled = true
+adjustment_contrast = 1.06
+adjustment_saturation = 1.12
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
