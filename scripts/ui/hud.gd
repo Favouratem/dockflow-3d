@@ -8,7 +8,8 @@ extends Control
 ##  - the dashboard on the right: the shift's KPIs, the grade now, credits, door control [A],
 ##    forklift rule [D], the routes, the controls and the last message;
 ##  - the forklift fleet along the bottom (FleetPanel): each forklift's task, battery, operator and
-##    health, and the weather; K hides it;
+##    health, and the weather; Shift+K hides it;
+##  - the fleet dashboard (FleetDashboard, K) over everything while SimView.fleet_open;
 ##  - the tutorial panel and its pulsing highlights, the pause veil and the market.
 ## SimView fills it in with refresh().
 
@@ -28,6 +29,7 @@ const WAIT_WARNING_S := 15 * 60
 var view: SimView
 var show_fleet := true  ## K
 var _fleet: FleetPanel
+var _dashboard: FleetDashboard
 var selected_truck := -1
 var _clock: Label
 var _clock_bar: ProgressBar
@@ -80,6 +82,8 @@ func _ready() -> void:
 	_build_tutorial()
 	_build_overlays()
 	_build_fire_banner()
+	_dashboard = FleetDashboard.new()
+	add_child(_dashboard)
 	_highlight = Highlight.new()
 	_highlight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -237,6 +241,7 @@ func _build_fleet() -> void:
 	_fleet.offset_bottom = -8
 	_fleet.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_fleet.forklift_clicked.connect(func(i: int) -> void: forklift_clicked.emit(i))
+	_fleet.view_all.connect(func() -> void: view.open_fleet())
 
 
 func _build_tutorial() -> void:
@@ -448,9 +453,12 @@ func refresh() -> void:
 	if view.market_open:
 		_refresh_market()
 	_refresh_tutorial()
-	_fleet.visible = show_fleet and not _tutorial.visible
+	_fleet.visible = show_fleet and not _tutorial.visible and not view.fleet_open
 	if _fleet.visible:
 		_fleet.refresh(view)
+	_dashboard.visible = view.fleet_open and not view.paused
+	if _dashboard.visible:
+		_dashboard.refresh(view)
 
 
 ## Shows a centred panel, fitted to its contents when it appears.
@@ -532,7 +540,7 @@ func yard_rect() -> Rect2:
 
 ## True if a screen point is on one of the panels (so the click is not for the 3D scene).
 func covers(point: Vector2) -> bool:
-	for panel: Control in [_top_bar, _yard_panel, _dash_panel, _tutorial, _market]:
+	for panel: Control in [_top_bar, _yard_panel, _dash_panel, _tutorial, _market, _fleet, _dashboard]:
 		if panel.visible and panel.get_global_rect().has_point(point):
 			return true
 	return _veil.visible

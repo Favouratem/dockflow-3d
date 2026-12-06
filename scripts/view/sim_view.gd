@@ -57,6 +57,8 @@ var speed_override := 0.0  ## when > 0, simulated seconds per real second (scree
 var paused := false
 var frozen := false  ## stops the clock without the pause screen (screenshots)
 var market_open := false
+var fleet_open := false  ## the fleet dashboard (K): the clock stops while it is open
+var fleet_focus := 0  ## the forklift the dashboard shows
 var demo := false
 var selected := -1  ## forklift index
 var selected_truck := -1  ## id of a waiting inbound truck
@@ -156,6 +158,7 @@ func start(shift_options: Dictionary) -> void:
 	_shown_now = -1
 	_over = false
 	market_open = false
+	fleet_open = false
 	paused = false
 	market_message = ""
 	clear_selection()
@@ -253,7 +256,7 @@ func _process(delta: float) -> void:
 ## Simulated seconds per real second now: 0 while paused, in the market, during a tutorial reading
 ## step or after the shift.
 func current_speed() -> float:
-	if paused or frozen or market_open or sim.finished:
+	if paused or frozen or market_open or fleet_open or sim.finished:
 		return 0.0
 	if tutorial and not tutorial.runs():
 		return 0.0
@@ -280,6 +283,7 @@ func leave() -> void:
 	_close_log()
 	paused = false
 	market_open = false
+	fleet_open = false
 
 
 func _close_log() -> void:
@@ -640,6 +644,23 @@ func _key(event: InputEventKey) -> bool:
 			_:
 				return false
 		return true
+	if fleet_open:
+		match key:
+			KEY_K, KEY_ESCAPE:
+				close_fleet()
+			KEY_UP, KEY_W:
+				fleet_focus = posmod(fleet_focus - 1, sim.forklifts.size())
+			KEY_DOWN, KEY_S:
+				fleet_focus = posmod(fleet_focus + 1, sim.forklifts.size())
+			KEY_G:
+				fleet_action("follow", fleet_focus)
+			KEY_C:
+				fleet_action("charge", fleet_focus)
+			KEY_B:
+				fleet_action("break", fleet_focus)
+			_:
+				return false
+		return true
 	if tutorial and tutorial.active:
 		if key == KEY_ENTER or key == KEY_KP_ENTER:
 			tutorial.next_step()
@@ -658,7 +679,7 @@ func _key(event: InputEventKey) -> bool:
 			KEY_J:
 				_jump_to_alert()
 			KEY_K:
-				hud.show_fleet = not hud.show_fleet
+				_fleet_key(event)
 			KEY_ESCAPE:
 				menu_requested.emit()
 			_:
@@ -690,7 +711,7 @@ func _key(event: InputEventKey) -> bool:
 		KEY_J:
 			_jump_to_alert()
 		KEY_K:
-			hud.show_fleet = not hud.show_fleet
+			_fleet_key(event)
 		KEY_G:
 			if selected >= 0 and camera_rig:
 				camera_rig.follow_node(terminal.forklifts[selected])
@@ -768,6 +789,49 @@ func _on_truck_card(truck_id: int) -> void:
 	_ring.visible = false
 	selected_truck = truck_id
 	say("Truck %d selected: click a free IN door" % (truck_id + 1))
+	_after_input()
+
+
+## K opens the fleet dashboard; Shift+K hides or shows the fleet panel along the bottom.
+func _fleet_key(event: InputEventKey) -> void:
+	if event.shift_pressed:
+		hud.show_fleet = not hud.show_fleet
+	else:
+		open_fleet()
+
+
+## Opens the fleet dashboard on the selected forklift (or the last one shown); the clock stops.
+func open_fleet() -> void:
+	if sim == null or demo or market_open or sim.finished or sim.forklifts.is_empty():
+		return
+	if selected >= 0:
+		fleet_focus = selected
+	fleet_open = true
+	_after_input()
+
+
+func close_fleet() -> void:
+	fleet_open = false
+	_after_input()
+
+
+## The dashboard's buttons and keys for its forklift: follow (closes the dashboard), charge, break.
+## A replay only follows.
+func fleet_action(what: String, index: int) -> void:
+	if sim == null or index < 0 or index >= sim.forklifts.size():
+		return
+	match what:
+		"follow":
+			fleet_open = false
+			if camera_rig:
+				camera_rig.follow_node(terminal.forklifts[index])
+				say("Following forklift %d (pan to stop)" % (index + 1))
+		"charge":
+			if replay.is_empty() and sim.config.events_enabled:
+				_charge(sim.forklifts[index])
+		"break":
+			if replay.is_empty():
+				_send_on_break(sim.forklifts[index])
 	_after_input()
 
 

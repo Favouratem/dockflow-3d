@@ -3,12 +3,14 @@ extends PanelContainer
 ## The task manager along the bottom of the playing screen: one row per forklift with what it is
 ## doing, its battery, its driver (break due, tired, on break) and the driver's health (healthy or
 ## hurt, with the ambulance's progress), and the weather in the header. Click a forklift's name to
-## select it, as clicking it in the hall does. K hides and shows the panel. Hud refreshes it.
+## select it, as clicking it in the hall does. A dot shows each forklift's status (FleetPanel.status);
+## View all (K) opens the fleet dashboard, Shift+K hides and shows the panel. Hud refreshes it.
 
 signal forklift_clicked(index: int)
+signal view_all
 
 const NAME_W := 36.0
-const TASK_W := 178.0
+const TASK_W := 166.0
 const BATTERY_W := 112.0
 const DRIVER_W := 152.0
 const HEALTH_W := 140.0
@@ -17,6 +19,7 @@ const WARN := Color8(255, 200, 70)
 const BAD := Color8(255, 100, 90)
 const CALM := Color8(170, 180, 196)
 const BREAK := Color8(190, 170, 255)
+const BLUE := Color8(96, 172, 255)
 
 var _grid: GridContainer
 var _weather: Label
@@ -25,9 +28,13 @@ var _rows: Array[Dictionary] = []  ## per forklift: {name, task, bar, level, dri
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var style := UiTheme.panel_style(UiTheme.PANEL, 0.9, 10)
+	var style := UiTheme.panel_style(FleetDashboard.NAVY, 0.92, 10)
 	style.set_content_margin_all(8)
-	style.content_margin_top = 5
+	style.content_margin_top = 4
+	style.border_color = Color(FleetDashboard.BLUE, 0.75)
+	style.set_border_width_all(1)
+	style.shadow_color = Color(FleetDashboard.BLUE, 0.22)
+	style.shadow_size = 5
 	add_theme_stylebox_override("panel", style)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
@@ -35,19 +42,22 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	box.add_child(head)
-	head.add_child(UiTheme.label("Forklift fleet", 16, UiTheme.ACCENT, true))
-	head.add_child(UiTheme.label("click a name to select  |  K hide", 12, UiTheme.TEXT_DIM))
+	head.add_child(UiTheme.label("Fleet overview", 16, UiTheme.TEXT, true))
+	head.add_child(UiTheme.label("click a name to select  |  Shift+K hide", 12, UiTheme.TEXT_DIM))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 	_weather = UiTheme.label("", 13, Color8(170, 205, 255))
 	head.add_child(_weather)
+	var all := UiTheme.button("View all  K  >", func() -> void: view_all.emit(), 12)
+	FleetDashboard._navy_button(all)
+	head.add_child(all)
 	_grid = GridContainer.new()
 	_grid.columns = 5
 	_grid.add_theme_constant_override("h_separation", 10)
 	_grid.add_theme_constant_override("v_separation", 1)
 	box.add_child(_grid)
-	for h: Array in [["", NAME_W], ["Task", TASK_W], ["Battery", BATTERY_W], ["Operator", DRIVER_W], ["Health", HEALTH_W]]:
+	for h: Array in [["", NAME_W + 14], ["Task", TASK_W], ["Battery", BATTERY_W], ["Operator", DRIVER_W], ["Health", HEALTH_W]]:
 		var label := UiTheme.label(h[0], 12, UiTheme.TEXT_DIM)
 		label.custom_minimum_size.x = h[1]
 		_grid.add_child(label)
@@ -60,7 +70,7 @@ func refresh(view: SimView) -> void:
 	while _rows.size() < sim.forklifts.size():
 		_add_row(_rows.size())
 	for i in _rows.size():  # a new shift may have fewer forklifts than the last one bought
-		for key in ["name", "task", "driver", "health"]:
+		for key in ["cell", "task", "driver", "health"]:
 			(_rows[i][key] as Control).visible = i < sim.forklifts.size()
 		(_rows[i].bar as Control).get_parent().visible = i < sim.forklifts.size()
 	var sky: String = Simulation.WEATHER_NAMES[sim.weather].capitalize()
@@ -69,6 +79,12 @@ func refresh(view: SimView) -> void:
 	for i in sim.forklifts.size():
 		var f := sim.forklifts[i]
 		var row: Dictionary = _rows[i]
+		var dot: FleetDashboard.Dot = row.dot
+		var pill: Array = status(sim, f)
+		if dot.colour != pill[1]:
+			dot.colour = pill[1]
+			dot.queue_redraw()
+		dot.tooltip_text = pill[0]
 		var name_button: Button = row.name
 		name_button.add_theme_color_override("font_color", UiTheme.ACCENT if i == view.selected else UiTheme.TEXT)
 		var task: Array = task_text(sim, f)
@@ -149,6 +165,93 @@ static func health_text(sim: Simulation, f: Forklift) -> Array:
 	return ["Injured: in care %s" % UiTheme.countdown(sim.ambulance_arrives_s + sim.config.treatment_s - sim.now), WARN]
 
 
+## The forklift's status as a short pill label: [text, Color] (the fleet dashboard).
+static func status(sim: Simulation, f: Forklift) -> Array:
+	if f.injured:
+		return ["Hurt", BAD]
+	match f.state:
+		Forklift.State.DOWN:
+			return ["Broken" if f.broken else "Flat", BAD]
+		Forklift.State.TO_CHARGER:
+			return ["To charger", BLUE]
+		Forklift.State.CHARGING:
+			if not sim.is_charging(f):
+				return ["Queued", BLUE]
+			return ["Repair" if f.broken else "Charging", BLUE]
+		Forklift.State.TO_BREAK, Forklift.State.ON_BREAK:
+			return ["Break", BREAK]
+		Forklift.State.TO_PICKUP, Forklift.State.TO_DROP:
+			return ["Active", GOOD]
+	return ["Idle", WARN]
+
+
+## True when the forklift can take work now: not down, charging, hurt or on break.
+static func can_work(f: Forklift) -> bool:
+	return not f.injured and f.state in [Forklift.State.IDLE, Forklift.State.TO_PICKUP, Forklift.State.TO_DROP]
+
+
+## Where the forklift is: its bay, the charging station, a dock, staging or the hall floor.
+static func location(sim: Simulation, f: Forklift) -> String:
+	if sim.station_spot(f) >= 0:
+		return "Charging station"
+	if f.state == Forklift.State.ON_BREAK:
+		return "Break bay %d" % (f.id + 1)
+	if f.position == f.home:
+		return "Bay %d" % (f.id + 1)
+	var near: DockDoor = null
+	var best := 4
+	for door in sim.inbound_doors + sim.outbound_doors:
+		var d := absi(door.position.x - f.position.x) + absi(door.position.y - f.position.y)
+		if d < best:
+			best = d
+			near = door
+	if near != null:
+		return "%s dock" % sim.door_name(near)
+	if sim.layout != null and f.position in sim.layout.staging_cells:
+		return "Staging"
+	return "Hall floor"
+
+
+## What needs the manager now, worst first: [{forklift (index or -1), text, when, colour}].
+static func alerts(sim: Simulation) -> Array[Dictionary]:
+	var bad: Array[Dictionary] = []
+	var warn: Array[Dictionary] = []
+	var info: Array[Dictionary] = []
+	var events := sim.config.events_enabled
+	for i in sim.forklifts.size():
+		var f := sim.forklifts[i]
+		var who := code(i)
+		if f.injured:
+			var health: Array = health_text(sim, f)
+			bad.append({"forklift": i, "text": "%s - Driver hurt" % who, "when": str(health[0]).trim_prefix("Injured: "), "colour": BAD})
+			continue
+		if f.state == Forklift.State.DOWN:
+			if f.broken:
+				bad.append({"forklift": i, "text": "%s - Broken down" % who, "when": "repair %d cr" % sim.config.repair_cost, "colour": BAD})
+			else:
+				bad.append({"forklift": i, "text": "%s - Battery flat" % who, "when": "C: charge", "colour": BAD})
+			continue
+		if events and sim.level(f) < 0.2 and f.state not in [Forklift.State.TO_CHARGER, Forklift.State.CHARGING] and not f.charge_requested:
+			warn.append({"forklift": i, "text": "%s - Battery %d%%" % [who, roundi(sim.level(f) * 100.0)], "when": "C: charge", "colour": WARN})
+		if not sim.config.breaks_enabled or f.state in [Forklift.State.TO_BREAK, Forklift.State.ON_BREAK] or f.break_requested:
+			continue
+		if sim.is_tired(f):
+			warn.append({"forklift": i, "text": "%s - Operator tired" % who, "when": "B: break", "colour": WARN})
+		elif f.break_due_s - sim.now <= 1800:
+			info.append({"forklift": i, "text": "%s - Break due" % who, "when": "in %s" % _hours(f.break_due_s - sim.now), "colour": BLUE})
+	for door in sim.inbound_doors + sim.outbound_doors:
+		if door.burning:
+			bad.append({"forklift": -1, "text": "%s door on fire" % sim.door_name(door), "when": "call FIRE", "colour": BAD})
+		elif door.is_jammed:
+			warn.append({"forklift": -1, "text": "%s door jammed" % sim.door_name(door), "when": "repair %d cr" % sim.config.door_repair_cost, "colour": WARN})
+	return bad + warn + info
+
+
+## The dashboard's name for a forklift: FLK-001.
+static func code(index: int) -> String:
+	return "FLK-%03d" % (index + 1)
+
+
 static func _hours(seconds: int) -> String:
 	seconds = maxi(seconds, 0)
 	return "%d:%02d h" % [seconds / 3600, seconds / 60 % 60] if seconds >= 3600 else UiTheme.countdown(seconds)
@@ -167,7 +270,14 @@ func _add_row(index: int) -> void:
 	name_button.add_theme_color_override("font_hover_color", UiTheme.HIGHLIGHT)
 	name_button.pressed.connect(Sounds.click)
 	name_button.pressed.connect(func() -> void: forklift_clicked.emit(index))
-	_grid.add_child(name_button)
+	var cell := HBoxContainer.new()
+	cell.add_theme_constant_override("separation", 6)
+	var dot := FleetDashboard.Dot.new()
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cell.add_child(dot)
+	cell.add_child(name_button)
+	_grid.add_child(cell)
 	var task := _cell(TASK_W)
 	var battery := HBoxContainer.new()
 	battery.custom_minimum_size.x = BATTERY_W
@@ -187,7 +297,7 @@ func _add_row(index: int) -> void:
 	_grid.add_child(battery)
 	var driver := _cell(DRIVER_W)
 	var health := _cell(HEALTH_W)
-	_rows.append({"name": name_button, "task": task, "bar": bar, "level": level, "driver": driver, "health": health})
+	_rows.append({"cell": cell, "dot": dot, "name": name_button, "task": task, "bar": bar, "level": level, "driver": driver, "health": health})
 
 
 func _cell(width: float) -> Label:

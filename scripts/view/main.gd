@@ -182,6 +182,14 @@ func _ready() -> void:
 				p.priority = not p.cold
 				p.unloaded_s = sim.now - i * 200
 				sim.staging.add(p, sim.now)
+		elif arg.begins_with("--advance="):  # plays that many simulated seconds at once
+			for i in int(arg.trim_prefix("--advance=")):
+				if not sim.finished:
+					sim.step()
+		elif arg.begins_with("--fleet"):  # the fleet dashboard, on forklift n (--fleet=n)
+			if arg.begins_with("--fleet="):
+				sim_view.fleet_focus = int(arg.trim_prefix("--fleet=")) - 1
+			sim_view.open_fleet()
 		elif arg == "--nohud":
 			hud.modulate.a = 0.0
 	for arg in args:

@@ -253,3 +253,32 @@ func test_the_fleet_panel_texts() -> void:
 	sim.credits = 100
 	sim.call_ambulance()
 	check(FleetPanel.health_text(sim, hurt)[0].begins_with("Injured: ambulance"))
+
+
+func test_the_fleet_dashboard_helpers() -> void:
+	var sim := _sim({"breaks_enabled": true, "emergencies": true, "break_every_s": 5000, "break_s": 50, "break_grace_s": 500000})
+	var f := sim.forklifts[0]
+	check(FleetPanel.status(sim, f) == ["Idle", FleetPanel.WARN])
+	check(FleetPanel.can_work(f))
+	check(FleetPanel.location(sim, f) == "Bay 1", FleetPanel.location(sim, f))
+	check(FleetPanel.code(0) == "FLK-001" and FleetPanel.code(11) == "FLK-012")
+	check(FleetPanel.alerts(sim).is_empty(), str(FleetPanel.alerts(sim)))
+	sim.now = 4100  # the first break is due in under half an hour
+	var found := FleetPanel.alerts(sim)
+	check(found.size() >= 1 and found[0].forklift == 0 and found[0].text.contains("Break due"), str(found))
+	var hurt := sim.forklifts[1]
+	sim.injure(hurt)
+	check(FleetPanel.status(sim, hurt)[0] == "Hurt" and not FleetPanel.can_work(hurt))
+	found = FleetPanel.alerts(sim)
+	check(found[0].forklift == 1 and found[0].colour == FleetPanel.BAD, "the worst comes first: %s" % str(found))
+	var door := sim.inbound_doors[0]
+	door.jammed_until = sim.now + 100
+	check(FleetPanel.alerts(sim).any(func(a: Dictionary) -> bool: return a.forklift == -1 and a.text.contains("jammed")))
+	f.position = door.position
+	check(FleetPanel.location(sim, f) == "IN 1 dock", FleetPanel.location(sim, f))
+	sim.send_on_break(f)
+	sim.step()
+	check(FleetPanel.status(sim, f)[0] == "Break" and not FleetPanel.can_work(f))
+	check(FleetDashboard.shift_name(6, 8 * 3600) == "Day shift 06:00 - 14:00")
+	check(FleetDashboard.shift_name(14, 8 * 3600) == "Late shift 14:00 - 22:00")
+	check(FleetDashboard.operator_name(0) != FleetDashboard.operator_name(1))

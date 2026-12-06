@@ -64,7 +64,8 @@ screen has a Replay button for the shift just played.
 | B | Send the selected forklift's driver on break now |
 | J | Slide the view to the last alert (fire, jam, breakdown, hurt driver, thieves) |
 | G | Follow the selected forklift (pan to stop) |
-| K | Hide or show the forklift fleet panel along the bottom: each forklift's task, battery, operator (break due, tired, on break) and health (healthy or injured), and the weather; click a name to select that forklift |
+| K | The fleet dashboard (the clock stops while it is open): KPI tiles (fleet ready, idle forklifts, average battery, alerts), the fleet overview with each forklift's status, battery and location, a live camera on the chosen forklift (Up / Down or click a row; G follow, C charge, B break), battery bands, the operator, maintenance alerts and pallets moved per hour. K or Esc closes it |
+| Shift+K | Hide or show the fleet overview along the bottom: each forklift's status dot, task, battery, operator (break due, tired, on break) and health, and the weather; click a name to select that forklift, View all opens the dashboard |
 | M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries, 4 yard floodlights (late shift only) |
 | R | Restart the shift |
 | Esc | Back to the menu |
