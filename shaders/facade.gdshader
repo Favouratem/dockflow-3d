@@ -15,6 +15,7 @@ uniform float floor_height = 3.6;
 uniform float bay_width = 3.2;
 uniform float curtain = 0.0;
 uniform float shop_floor = 1.0;  // 1: tall shop windows on the ground floor
+global uniform float night;  // 0 by day .. 1 at night: lit rooms glow (WeatherView, NightLights)
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -55,6 +56,9 @@ void fragment() {
 		float r = hash(floor(cell) + floor(u / 400.0));
 		glass *= 0.85 + 0.3 * r;
 		glass = mix(glass, vec3(1.0, 0.86, 0.6), step(0.93, r) * 0.45);  // warm, lit rooms
+		glass *= 1.0 - 0.75 * night;  // no sky to reflect after dark
+		float lit = step(0.58, hash(floor(cell) * 1.7 + 3.1));  // rooms with the lights on
+		EMISSION = vec3(1.0, 0.8, 0.52) * window * lit * night * 1.8;
 		vec3 colour = mix(wall, glass, window);
 		colour = mix(colour, frame_color.rgb, frame * (curtain > 0.5 ? 0.6 : 0.85));
 		ALBEDO = colour;

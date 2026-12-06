@@ -46,6 +46,23 @@ var fire_engine_home: Vector3:
 	get:
 		return _landmarks.fire_engine_home
 
+## The hospital and police station lots and where their ambulance and patrol car stand (Responders).
+var hospital: Rect2:
+	get:
+		return _landmarks.hospital
+
+var ambulance_home: Vector3:
+	get:
+		return _landmarks.ambulance_home
+
+var police: Rect2:
+	get:
+		return _landmarks.police
+
+var police_home: Vector3:
+	get:
+		return _landmarks.police_home
+
 ## The east-west streets half way down the site; the fire station faces the eastern one.
 var mid_z: float:
 	get:
@@ -97,6 +114,7 @@ func _register_templates() -> void:
 	_inst.register_box("white", Models.material(Color8(240, 240, 232)))
 	_inst.register_box("yellow", Models.material(Color8(240, 196, 40)))
 	_inst.register_box("lamp", Models.material(Color8(70, 74, 80)))
+	_inst.register_box("lamp_head", Materials.lamp_glow())
 	_landmarks.register_templates()
 
 
@@ -273,7 +291,7 @@ func _zebra(street: Dictionary, along: float, half: float) -> void:
 func _lamp(street: Dictionary, along: float, offset: float) -> void:
 	var at := Vector3(along, 0, street.at + offset) if street.ew else Vector3(street.at + offset, 0, along)
 	_inst.add_box("lamp", at, Vector3(0.2, 7.0, 0.2), 0.0, 0.0, 0.0, false)
-	_inst.add_box("lamp", at + Vector3(0, 7.0, 0), Vector3(0.9, 0.2, 0.9), 0.0, 0.0, 0.0, false)
+	_inst.add_box("lamp_head", at + Vector3(0, 7.0, 0), Vector3(0.9, 0.2, 0.9), 0.0, 0.0, 0.0, false)
 
 
 ## Driveways from the main roads through the verge to the two truck gates.

@@ -53,6 +53,39 @@ var fire_response_s := 240  ## the fire engine's drive from the fire station
 var fire_extinguish_s := 90  ## and the time it sprays
 var fire_damage_s := 180  ## while it burns, the staged pallet nearest the fire is lost this often
 var fire_burnout_s := 2400  ## left alone, the fire burns out by itself after this
+## A campaign day can fix the weather for the whole shift: "rain" or "snow" ("" = random).
+var forced_weather := ""
+# New in 3D: the clock, night and floodlights.
+var start_hour := 6  ## 6: the day shift, 06:00-14:00; 14: the late shift, 14:00-22:00
+var sunset_hour := 19.5  ## dark from here ...
+var sunrise_hour := 5.5  ## ... to here
+var dark_unload_pct := 160  ## in the dark, unloading a pallet takes this percentage of the time ...
+var floodlight_cost := 45  ## ... unless the yard's floodlights are bought at the market
+# New in 3D: special cargo (priority and chilled pallets).
+var special_cargo := false
+var priority_pct := 10  ## of the pallets on ordinary trucks
+var priority_bonus := 5  ## score points for each priority pallet loaded on time, besides the 10
+var priority_lead_s := 900  ## priority pallets count as due this much earlier (for the rules)
+var cold_truck_pct := 15  ## of the trucks are reefers, every pallet on them chilled
+var cold_limit_s := 1500  ## a chilled pallet spoils after this long out of the cold
+# New in 3D: drivers need breaks.
+var breaks_enabled := false
+var break_every_s := 10800  ## a driver needs a break after this much shift time ...
+var break_s := 600  ## ... of this length, taken at the forklift's home bay
+var break_grace_s := 1800  ## past due this long, the driver goes on break whatever they are doing
+var tired_speed_pct := 75  ## a driver past due drives at this percentage of the speed
+# New in 3D: emergencies besides fires (with the random events).
+var emergencies := false
+var injury_mtbf_s := 16200  ## a driver hurt in an accident: the forklift stops ...
+var ambulance_cost := 30  ## ... until the player calls an ambulance from the hospital
+var ambulance_response_s := 200
+var treatment_s := 300  ## then a stand-in driver takes over
+var theft_mtbf_s := 14400  ## thieves in the yard, while at least theft_min_staged pallets are staged
+var theft_min_staged := 4
+var theft_every_s := 180  ## they carry off a staged pallet this often ...
+var theft_max_s := 1200  ## ... and drive off after this long, unless the police catch them
+var police_cost := 30
+var police_response_s := 150
 # Market station.
 var speed_upgrade_cost := 60
 var speed_upgrade_pct := 20
@@ -96,10 +129,15 @@ static func preset(difficulty: String, seed_value := 1) -> ScenarioConfig:
 
 
 ## The 3D game: a 2D difficulty preset, with random events (batteries, breakdowns, jams, credits
-## and the market) on or off as chosen in the menu.
-static func game(difficulty: String, seed_value := 1, events := true) -> ScenarioConfig:
+## and the market; weather, fires and emergencies) on or off as chosen in the menu, and the 3D
+## game's special cargo and driver breaks. start_hour 14 plays the late shift into the night.
+static func game(difficulty: String, seed_value := 1, events := true, start := 6) -> ScenarioConfig:
 	var c := preset(difficulty, seed_value)
 	c.events_enabled = events
+	c.emergencies = events
+	c.special_cargo = true
+	c.breaks_enabled = true
+	c.start_hour = start
 	return c
 
 
@@ -120,7 +158,9 @@ func errors() -> PackedStringArray:
 			"forklift_failure_mtbf_s", "forklift_self_repair_s", "battery_capacity_s",
 			"charge_time_s", "charger_slots", "forklift_speed_pct", "weather_clear_mean_s", "weather_min_s",
 			"rain_battery_drain_pct", "snow_door_failure_factor", "fire_mtbf_s", "fire_response_s",
-			"fire_extinguish_s", "fire_damage_s", "fire_burnout_s"]:
+			"fire_extinguish_s", "fire_damage_s", "fire_burnout_s", "dark_unload_pct", "cold_limit_s",
+			"break_every_s", "break_s", "tired_speed_pct", "injury_mtbf_s", "ambulance_response_s", "treatment_s",
+			"theft_mtbf_s", "theft_every_s", "theft_max_s", "police_response_s"]:
 		if get(name) <= 0:
 			out.append("%s must be positive, got %s" % [name, get(name)])
 	if max_pallets_per_truck < min_pallets_per_truck:
@@ -134,9 +174,14 @@ func errors() -> PackedStringArray:
 	for name in ["charge_cost", "repair_cost", "door_repair_cost", "credits_per_pallet",
 			"speed_upgrade_cost", "speed_upgrade_pct", "extra_forklift_cost", "max_extra_forklifts",
 			"battery_upgrade_cost", "battery_upgrade_pct", "handling_time_s", "departure_stagger_s", "travel_penalty_per_m",
-			"fire_min_credits", "fire_call_cost"]:
+			"fire_min_credits", "fire_call_cost", "floodlight_cost", "priority_pct", "priority_bonus",
+			"priority_lead_s", "cold_truck_pct", "break_grace_s", "ambulance_cost", "police_cost", "theft_min_staged"]:
 		if get(name) < 0:
 			out.append("%s must be >= 0, got %s" % [name, get(name)])
+	if start_hour < 0 or start_hour > 23:
+		out.append("start_hour must be 0 to 23, got %d" % start_hour)
+	if not ["", "rain", "snow", "clear"].has(forced_weather):
+		out.append("forced_weather must be rain, snow, clear or empty, got " + forced_weather)
 	if inbound_doors > 10 or outbound_doors > 10:
 		out.append("at most 10 inbound and 10 outbound doors fit the terminal layout")
 	return out

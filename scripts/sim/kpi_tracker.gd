@@ -14,6 +14,10 @@ var yard_waits_s: Array[int] = []
 var forklift_busy_s := 0
 var cells_travelled := 0
 var snapshots: Array[Dictionary] = []
+var bonus := 0.0  ## 3D: score points for priority pallets on time
+var priority_loaded := 0
+var spoiled := 0  ## chilled pallets lost (also counted as missed)
+var stolen := 0  ## pallets the thieves took (also counted as missed)
 
 
 func _init(shift: int, fleet: int, cell_m: float) -> void:
@@ -39,7 +43,10 @@ func results(still_staged: int) -> Dictionary:
 		"forklift_utilisation_pct": snappedf(100.0 * forklift_busy_s / (forklifts * shift_seconds), 0.01),
 		"travel_m": snappedf(travel_m, 0.1),
 		"throughput_per_h": snappedf(loaded / hours, 0.01),
-		"score": snappedf(10 * loaded - 25 * missed - travel_penalty_per_m * travel_m, 0.1),
+		"score": snappedf(10 * loaded - 25 * missed - travel_penalty_per_m * travel_m + bonus, 0.1),
+		"priority_loaded": priority_loaded,
+		"spoiled": spoiled,
+		"stolen": stolen,
 	}
 
 

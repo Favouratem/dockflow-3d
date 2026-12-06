@@ -6,6 +6,8 @@ extends Control
 
 signal back_pressed
 signal again_pressed
+signal next_day_pressed  ## the campaign's next day
+signal replay_pressed(path: String)  ## watch the shift just played
 
 const LABELS := [
 	["pallets_loaded", "Pallets on time", "%.0f"],
@@ -16,6 +18,9 @@ const LABELS := [
 	["forklift_utilisation_pct", "Forklift utilisation", "%.0f %%"],
 	["travel_m", "Forklift travel", "%.0f m"],
 	["throughput_per_h", "Throughput", "%.1f /h"],
+	["priority_loaded", "Priority pallets (bonus)", "%.0f"],
+	["spoiled", "Chilled pallets spoiled", "%.0f"],
+	["stolen", "Pallets stolen", "%.0f"],
 ]
 
 var _box: HBoxContainer
@@ -38,7 +43,14 @@ func _ready() -> void:
 
 ## summary: SimView.shift_over's {results, grade, difficulty, record}; rank: the high-score rank
 ## (0-based), -1 when not in the table, -2 when the shift was not recorded (tutorial).
-func show_results(summary: Dictionary, scores: HighScores, rank: int) -> void:
+## campaign: set after a campaign day (finish_day already applied); replay_path: the saved replay.
+var _campaign_day := false
+var _replay_path := ""
+
+
+func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: Campaign = null, replay_path := "") -> void:
+	_campaign_day = campaign != null
+	_replay_path = replay_path
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
@@ -51,7 +63,7 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int) -> void:
 	left.add_child(list)
 	list.add_child(UiTheme.label("Shift complete", 34, UiTheme.ACCENT, true))
 	list.add_child(UiTheme.label("Score %.0f" % results.score, 44, UiTheme.TEXT, true))
-	var note := "Not recorded (tutorial)"
+	var note := "Not recorded (tutorial)" if not summary.get("replay", false) else "Replay"
 	var colour := UiTheme.TEXT_DIM
 	if rank >= 0:
 		note = "New high score! Rank #%d" % (rank + 1)
@@ -67,6 +79,17 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int) -> void:
 	var goal := Grading.next_goal(grade)
 	if goal != "":
 		list.add_child(UiTheme.label("Next: " + goal, 14, UiTheme.TEXT_DIM))
+	if campaign != null:
+		var text := ""
+		if not grade.won:
+			text = "The day needs a star: play %s again" % Campaign.DAYS[campaign.day].name
+		elif campaign.finished:
+			text = "Week %d done! Week score %.0f (best %.0f)" % [campaign.week, campaign.week_score, campaign.best_week]
+		else:
+			text = "Next: %s, with %d credits" % [Campaign.DAYS[campaign.day].title, campaign.credits]
+		var label := UiTheme.label(text, 18, UiTheme.HIGHLIGHT, true)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		list.add_child(label)
 	list.add_child(HSeparator.new())
 	for row: Array in LABELS:
 		var line := HBoxContainer.new()
@@ -89,7 +112,16 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int) -> void:
 	buttons.add_theme_constant_override("separation", 12)
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	table_box.add_child(buttons)
-	buttons.add_child(UiTheme.button("Play again   R", func() -> void: again_pressed.emit(), 18, 180))
+	if _campaign_day:
+		var won: bool = grade.won
+		var finished := campaign.finished
+		buttons.add_child(UiTheme.button(("Next day   N" if won else "Retry day   N") if not finished else "Week summary   N",
+			func() -> void: next_day_pressed.emit(), 18, 180))
+	else:
+		buttons.add_child(UiTheme.button("Play again   R", func() -> void: again_pressed.emit(), 18, 180))
+	if _replay_path != "":
+		var path := _replay_path
+		buttons.add_child(UiTheme.button("Replay   V", func() -> void: replay_pressed.emit(path), 18, 140))
 	buttons.add_child(UiTheme.button("Menu   Enter / Esc", func() -> void: back_pressed.emit(), 18, 200))
 	_recentre.call_deferred()
 
@@ -128,7 +160,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE:
 			back_pressed.emit()
 		KEY_R:
+			if _campaign_day:
+				return
 			again_pressed.emit()
+		KEY_N:
+			if not _campaign_day:
+				return
+			next_day_pressed.emit()
+		KEY_V:
+			if _replay_path == "":
+				return
+			replay_pressed.emit(_replay_path)
 		_:
 			return
 	get_viewport().set_input_as_handled()

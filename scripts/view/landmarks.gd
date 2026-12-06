@@ -22,6 +22,10 @@ var root: Node3D
 var inst: Instancer
 var fire_station := Rect2()  ## the fire station's lot; the player clicks it to call the brigade
 var fire_engine_home := Vector3.ZERO  ## where the fire engine stands, facing the street (+z)
+var hospital := Rect2()  ## the hospital's lot; clicked to call the ambulance
+var ambulance_home := Vector3.ZERO  ## the ambulance bay in front of it
+var police := Rect2()  ## the police station's lot; clicked to call the police
+var police_home := Vector3.ZERO  ## where the patrol car waits
 var rng: RandomNumberGenerator
 var _colours := {}  ## box key -> colour, for the facades
 
@@ -148,6 +152,8 @@ func _hospital(lot: Rect2) -> void:
 	var bay := at + Vector3(size.x * 0.25, 0, size.z / 2.0 + 8.0)
 	for i in 2:
 		_ambulance(bay + Vector3(i * 4.0, 0, 0))
+	hospital = lot
+	ambulance_home = bay + Vector3(-4.5, 0, 0)  # Responders' ambulance stands beside the parked two
 	_parking(Rect2(lot.position.x + 6, lot.end.y - 30, lot.size.x - 12, 26), 0.5)
 
 
@@ -177,6 +183,8 @@ func _police(lot: Rect2) -> void:
 	for i in 4:
 		var car := at + Vector3(-size.x * 0.4 + i * 5.0, 0, size.z / 2.0 + 10.0)
 		inst.add("police_car", Transform3D(Basis(Vector3.UP, PI / 2.0), car))
+	police = lot
+	police_home = at + Vector3(-size.x * 0.4 + 4 * 5.0, 0, size.z / 2.0 + 10.0)  # Responders' patrol car
 	_trees_round(lot, 8)
 
 

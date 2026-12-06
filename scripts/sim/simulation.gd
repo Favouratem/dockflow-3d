@@ -13,7 +13,19 @@ extends RefCounted
 ## batteries faster, snow jams doors more often); and fires at the dock doors, which the player
 ## puts out by calling the fire brigade (FIRE_STARTED, FIRE_BRIGADE_CALLED, FIRE_DAMAGE, FIRE_OUT,
 ## WEATHER_CHANGED). Both come with the random events, on their own random numbers, so the 2D
-## game's events happen at the same moments with them or without.
+## game's events happen at the same moments with them or without. The weather is planned for the
+## whole shift at the start (weather_plan), so the HUD can show a forecast.
+## Also new in 3D, each behind its own config switch (all off in ScenarioConfig.make, so the 2D
+## game's tests see the 2D rules; ScenarioConfig.game turns them on):
+##   - the clock and the dark: the late shift runs into the night, when unloading is slower unless
+##     the market's yard floodlights are bought;
+##   - special cargo: priority pallets (a score bonus on time) and reefer trucks whose chilled
+##     pallets spoil if they wait too long (PRIORITY_LOADED, COLD_SPOILED);
+##   - driver breaks: due every break_every_s; a driver past due drives slower and, past the grace
+##     time, goes on break by themselves (BREAK_STARTED, BREAK_OVER);
+##   - emergencies: a hurt driver needs the ambulance (DRIVER_INJURED, AMBULANCE_CALLED,
+##     DRIVER_REPLACED); thieves in the yard need the police (THEFT_STARTED, PALLET_STOLEN,
+##     POLICE_CALLED, THIEVES_CAUGHT, THIEVES_ESCAPED).
 
 enum Weather { CLEAR, RAIN, SNOW }
 const WEATHER_NAMES := ["clear", "rain", "snow"]
@@ -37,7 +49,7 @@ var credits_earned := 0
 var credits_spent := 0
 var notices: PackedStringArray = []
 var events: Array[Dictionary] = []
-var upgrades := {Market.SPEED: 0, Market.FORKLIFT: 0, Market.BATTERY: 0}
+var upgrades := {Market.SPEED: 0, Market.FORKLIFT: 0, Market.BATTERY: 0, Market.FLOODLIGHTS: 0}
 ## Forklift id -> outbound route the player assigned it to; the others follow dispatch_rule.
 var forklift_routes := {}
 var weather := Weather.CLEAR
@@ -47,12 +59,24 @@ var fire_started_s := -1
 var brigade_called_s := -1  ## -1 until the player calls the fire brigade
 var fires := 0  ## fires this shift
 var fire_losses := 0  ## pallets lost to fires
+## The planned rain and snow: {start_s, end_s, kind} in time order (Weather values).
+var weather_plan: Array[Dictionary] = []
+var injured_forklift: Forklift = null  ## the forklift whose driver is hurt, or null
+var ambulance_called_s := -1
+var theft_door := -1  ## the exit door the thieves' van stands at, -1 when there are none
+var theft_started_s := -1
+var police_called_s := -1
+## The player's actions that worked, in order, for the replay: {t, do, args} (act()).
+var actions: Array[Dictionary] = []
 
 var _paths: Pathfinder
 var _next_outbound_id := 0
 var _manual_requests: Array = []  ## [truck, door]
 var _event_rng := RandomNumberGenerator.new()
-var _sky_rng := RandomNumberGenerator.new()  ## weather and fires
+var _sky_rng := RandomNumberGenerator.new()  ## fires
+var _plan_rng := RandomNumberGenerator.new()  ## the weather plan
+var _help_rng := RandomNumberGenerator.new()  ## injuries and thefts
+var _cargo_rng := RandomNumberGenerator.new()  ## priority and chilled pallets
 
 var finished: bool:
 	get:
@@ -114,6 +138,13 @@ func _init(scenario: ScenarioConfig, doors: DoorStrategies.Strategy = null, rule
 	random_events = config.events_enabled
 	_event_rng.seed = config.seed * 7919 + 17
 	_sky_rng.seed = config.seed * 104729 + 31
+	_plan_rng.seed = config.seed * 31337 + 5
+	_help_rng.seed = config.seed * 65537 + 11
+	_cargo_rng.seed = config.seed * 271 + 3
+	if config.breaks_enabled:
+		for i in forklifts.size():
+			forklifts[i].break_due_s = config.break_every_s + (i % 4) * 600  # staggered
+	_plan_weather()
 
 
 # ----------------------------------------------------------------- public interface
@@ -135,8 +166,10 @@ func step() -> void:
 	_arrivals()
 	_random_events()
 	_recoveries()
+	_breaks()
 	_assign_doors()
 	_unload()
+	_spoil()
 	_dispatch()
 	_move_forklifts()
 	_departures()
@@ -186,6 +219,8 @@ func send_to_charger(forklift: Forklift) -> bool:
 	if not config.events_enabled or not forklifts.has(forklift):
 		return false
 	if forklift.charge_requested or forklift.state == Forklift.State.TO_CHARGER or forklift.state == Forklift.State.CHARGING:
+		return false
+	if forklift.injured or forklift.state == Forklift.State.TO_BREAK or forklift.state == Forklift.State.ON_BREAK:
 		return false
 	var price := charge_price(forklift)
 	if credits < price:
@@ -253,6 +288,280 @@ func level(forklift: Forklift) -> float:
 # ----------------------------------------------------------------- weather and fires
 
 
+## The time of day as hours (6.5 is 06:30), past 24 on a shift through midnight.
+func clock_hour() -> float:
+	return config.start_hour + now / 3600.0
+
+
+func is_dark() -> bool:
+	return Market.is_dark_hour(config, clock_hour())
+
+
+## Seconds to unload one pallet now: longer in the dark without the yard floodlights.
+func unload_time_s() -> int:
+	if is_dark() and upgrades[Market.FLOODLIGHTS] == 0:
+		return config.unload_time_s * config.dark_unload_pct / 100
+	return config.unload_time_s
+
+
+## The next rain or snow from now: the spell under way, or the next one; {} for a dry rest of shift.
+func forecast() -> Dictionary:
+	for spell in weather_plan:
+		if spell.end_s > now:
+			return spell
+	return {}
+
+
+## Credits and market upgrades brought from an earlier day of a campaign week.
+func carry_over(start_credits: int, bought: Dictionary) -> void:
+	credits = start_credits
+	for i in bought.get(Market.FORKLIFT, 0):
+		upgrades[Market.FORKLIFT] += 1
+		_add_forklift()
+	upgrades[Market.SPEED] = bought.get(Market.SPEED, 0)
+	upgrades[Market.BATTERY] = bought.get(Market.BATTERY, 0)
+	upgrades[Market.FLOODLIGHTS] = bought.get(Market.FLOODLIGHTS, 0)
+	for f in forklifts:
+		f.speed_pct = speed_pct
+		if config.events_enabled:
+			f.battery_s = battery_capacity_s  # a new day starts charged
+
+
+# ----------------------------------------------------------------- driver breaks
+
+
+## A driver past their break: they drive slower until they have had it.
+func is_tired(forklift: Forklift) -> bool:
+	return config.breaks_enabled and forklift.break_due_s >= 0 and now >= forklift.break_due_s \
+		and forklift.state != Forklift.State.ON_BREAK
+
+
+## Sends a driver on break now (or after the pallet on the forks is delivered). Refused while the
+## forklift is down, charging or already on its way to a break.
+func send_on_break(forklift: Forklift) -> bool:
+	if not config.breaks_enabled or not forklifts.has(forklift):
+		return false
+	match forklift.state:
+		Forklift.State.DOWN, Forklift.State.TO_CHARGER, Forklift.State.CHARGING, Forklift.State.TO_BREAK, Forklift.State.ON_BREAK:
+			return false
+		Forklift.State.TO_DROP:
+			forklift.break_requested = true
+		_:
+			forklift.reset()
+			_go_on_break(forklift)
+	return true
+
+
+func _go_on_break(forklift: Forklift) -> void:
+	forklift.break_requested = false
+	forklift.path = path(forklift.position, forklift.home).slice(1)
+	forklift.handling_left = 0
+	forklift.state = Forklift.State.TO_BREAK
+	_log("DRIVER_TO_BREAK", {"forklift_id": forklift.id})
+
+
+## Breaks that are over; drivers far past due who stop whatever they do.
+func _breaks() -> void:
+	if not config.breaks_enabled:
+		return
+	for f in forklifts:
+		if f.state == Forklift.State.ON_BREAK:
+			if now >= f.break_until:
+				f.state = Forklift.State.IDLE
+				f.break_until = -1
+				f.break_due_s = now + config.break_every_s
+				_log("BREAK_OVER", {"forklift_id": f.id})
+			continue
+		if f.break_due_s >= 0 and now >= f.break_due_s + config.break_grace_s and not f.break_requested \
+				and f.state != Forklift.State.TO_BREAK and send_on_break(f):
+			if f.carried != null:  # dropped where it stands, as the 2D game's breakdowns do
+				_stop(f)
+				f.state = Forklift.State.IDLE
+				f.down_until = -1
+				_go_on_break(f)
+			notices.append("Forklift %d's driver went on break by themselves" % (f.id + 1))
+
+
+# ----------------------------------------------------------------- special cargo
+
+
+## Chilled pallets that waited too long in staging spoil.
+func _spoil() -> void:
+	if not config.special_cargo:
+		return
+	for pallet in staging.pallets():
+		if pallet.cold and now - pallet.unloaded_s >= config.cold_limit_s:
+			for f in forklifts:
+				if f.target == pallet:
+					f.reset()
+			staging.remove(pallet)
+			_miss(pallet)
+			kpi.spoiled += 1
+			_log("COLD_SPOILED", {"pallet_id": pallet.id})
+			notices.append("A chilled pallet spoiled in staging")
+
+
+# ----------------------------------------------------------------- ambulance and police
+
+
+## A driver hurt: the forklift stops until the ambulance has been and a stand-in takes over.
+func injure(forklift: Forklift) -> void:
+	if injured_forklift != null:
+		return
+	forklift.injured = true
+	forklift.charge_requested = false  # a paid charge is lost: nobody drives it there
+	forklift.break_requested = false
+	_stop(forklift)
+	forklift.down_until = -1
+	injured_forklift = forklift
+	ambulance_called_s = -1
+	_log("DRIVER_INJURED", {"forklift_id": forklift.id})
+	notices.append("Forklift %d's driver is hurt! Click the HOSPITAL to call an ambulance (%d cr)" % [forklift.id + 1, config.ambulance_cost])
+
+
+func call_ambulance() -> bool:
+	if injured_forklift == null or ambulance_called_s >= 0 or credits < config.ambulance_cost:
+		return false
+	_spend(config.ambulance_cost)
+	ambulance_called_s = now
+	_log("AMBULANCE_CALLED", {"forklift_id": injured_forklift.id})
+	notices.append("Ambulance on its way (%d cr)" % config.ambulance_cost)
+	return true
+
+
+var ambulance_arrives_s: int:
+	get:
+		return ambulance_called_s + config.ambulance_response_s if ambulance_called_s >= 0 else -1
+
+
+## Thieves park at an exit door's yard and carry off staged pallets until caught or gone.
+func start_theft(door_id: int) -> void:
+	if theft_door >= 0:
+		return
+	theft_door = door_id
+	theft_started_s = now
+	police_called_s = -1
+	_log("THEFT_STARTED", {"door_id": door_id})
+	notices.append("Thieves in the yard at EXIT %d! Click the POLICE station (%d cr)" % [door_id + 1, config.police_cost])
+
+
+func call_police() -> bool:
+	if theft_door < 0 or police_called_s >= 0 or credits < config.police_cost:
+		return false
+	_spend(config.police_cost)
+	police_called_s = now
+	_log("POLICE_CALLED", {"door_id": theft_door})
+	notices.append("Police on their way (%d cr)" % config.police_cost)
+	return true
+
+
+var police_arrive_s: int:
+	get:
+		return police_called_s + config.police_response_s if police_called_s >= 0 else -1
+
+
+func _emergencies() -> void:
+	if not config.emergencies:
+		return
+	if injured_forklift == null and _help_rng.randf() < 1.0 / config.injury_mtbf_s:
+		var working: Array[Forklift] = forklifts.filter(func(f: Forklift) -> bool:
+			return f.state in [Forklift.State.IDLE, Forklift.State.TO_PICKUP, Forklift.State.TO_DROP])
+		if not working.is_empty():
+			injure(working[_help_rng.randi_range(0, working.size() - 1)])
+	if theft_door < 0 and staging.size() >= config.theft_min_staged and _help_rng.randf() < 1.0 / config.theft_mtbf_s:
+		start_theft(_help_rng.randi_range(0, outbound_doors.size() - 1))
+
+
+func _help_arrives() -> void:
+	if injured_forklift != null and ambulance_called_s >= 0 and now >= ambulance_arrives_s + config.treatment_s:
+		var f := injured_forklift
+		f.injured = false
+		f.state = Forklift.State.IDLE
+		f.down_until = -1
+		injured_forklift = null
+		ambulance_called_s = -1
+		_log("DRIVER_REPLACED", {"forklift_id": f.id})
+		notices.append("A stand-in driver takes over forklift %d" % (f.id + 1))
+	if theft_door < 0:
+		return
+	if police_called_s >= 0 and now >= police_arrive_s:
+		_log("THIEVES_CAUGHT", {"door_id": theft_door})
+		notices.append("The police caught the thieves")
+		_end_theft()
+	elif now >= theft_started_s + config.theft_max_s:
+		_log("THIEVES_ESCAPED", {"door_id": theft_door})
+		notices.append("The thieves got away")
+		_end_theft()
+	elif now > theft_started_s and (now - theft_started_s) % config.theft_every_s == 0:
+		var door := outbound_doors[theft_door].position
+		var nearest: Pallet = null
+		var best := INF
+		for pallet in staging.pallets():
+			var d := Vector2(staging.cell_of(pallet) - door).length()
+			if d < best:
+				best = d
+				nearest = pallet
+		if nearest != null:
+			for f in forklifts:
+				if f.target == nearest:
+					f.reset()
+			staging.remove(nearest)
+			_miss(nearest)
+			kpi.stolen += 1
+			_log("PALLET_STOLEN", {"pallet_id": nearest.id, "door_id": theft_door})
+
+
+func _end_theft() -> void:
+	theft_door = -1
+	theft_started_s = -1
+	police_called_s = -1
+
+
+# ----------------------------------------------------------------- the player's actions
+
+
+## Everything the player can do, by name with plain arguments (ids, keys), so a shift can be
+## recorded and played again: the same seed and the same actions at the same simulated seconds
+## give the same shift. Returns whether it worked; only actions that worked are recorded.
+##   dock [truck_id, door_id], assign [forklift_id, route], charge [forklift_id],
+##   repair [inbound, door_id], brigade, ambulance, police, buy [key], rule [name],
+##   auto_doors [on], break [forklift_id]
+func act(action: String, args := []) -> bool:
+	var ok := false
+	match action:
+		"dock":
+			for truck in yard:
+				if truck.id == args[0]:
+					ok = request_dock(truck, inbound_doors[args[1]])
+		"assign":
+			ok = assign_forklift(forklifts[args[0]], args[1])
+		"charge":
+			ok = send_to_charger(forklifts[args[0]])
+		"repair":
+			ok = repair_door((inbound_doors if args[0] else outbound_doors)[args[1]])
+		"brigade":
+			ok = call_fire_brigade()
+		"ambulance":
+			ok = call_ambulance()
+		"police":
+			ok = call_police()
+		"buy":
+			ok = buy(args[0])
+		"rule":
+			dispatch_rule = DispatchRules.make(args[0])
+			ok = true
+		"auto_doors":
+			auto_doors = args[0]
+			ok = true
+		"break":
+			ok = send_on_break(forklifts[args[0]])
+		_:
+			push_warning("unknown action " + action)
+	if ok:
+		actions.append({"t": now, "do": action, "args": args})
+	return ok
+
+
 ## Battery seconds used per second of work: more in the rain.
 func battery_drain() -> float:
 	return config.rain_battery_drain_pct / 100.0 if weather == Weather.RAIN else 1.0
@@ -314,13 +623,35 @@ func door_name(door: DockDoor) -> String:
 	return "IN %d" % (door.id + 1) if door.inbound else "EXIT %d" % (door.id + 1)
 
 
+## Plans the shift's rain and snow: clear spells of random length (mean weather_clear_mean_s),
+## then rain or snow of weather_min_s .. weather_max_s; or one spell all shift (forced_weather).
+func _plan_weather() -> void:
+	weather_plan.clear()
+	match config.forced_weather:
+		"rain", "snow":
+			weather_plan.append({"start_s": 0, "end_s": config.shift_seconds, "kind": WEATHER_NAMES.find(config.forced_weather)})
+			return
+		"clear":
+			return
+	var t := 0.0
+	while true:
+		t += -log(1.0 - _plan_rng.randf()) * config.weather_clear_mean_s
+		if t >= config.shift_seconds:
+			return
+		var kind := Weather.SNOW if _plan_rng.randi_range(1, 100) <= config.snow_chance_pct else Weather.RAIN
+		var length := _plan_rng.randi_range(config.weather_min_s, config.weather_max_s)
+		weather_plan.append({"start_s": int(t), "end_s": int(t) + length, "kind": kind})
+		t += length
+
+
 func _weather_events() -> void:
-	if weather == Weather.CLEAR:
-		if _sky_rng.randf() < 1.0 / config.weather_clear_mean_s:
-			var kind := Weather.SNOW if _sky_rng.randi_range(1, 100) <= config.snow_chance_pct else Weather.RAIN
-			set_weather(kind, _sky_rng.randi_range(config.weather_min_s, config.weather_max_s))
-	elif now >= weather_until:
-		set_weather(Weather.CLEAR)
+	if weather != Weather.CLEAR:
+		if now >= weather_until:
+			set_weather(Weather.CLEAR)
+		return
+	var spell := forecast()
+	if not spell.is_empty() and spell.start_s <= now:
+		set_weather(spell.kind, spell.end_s - now)
 
 
 ## A burning door: every fire_damage_s the staged pallet nearest it is lost; then it goes out.
@@ -384,6 +715,8 @@ func buy(key: String) -> bool:
 		for f in forklifts:
 			f.speed_pct = speed_pct
 		_log("SPEED_UPGRADE_BOUGHT")
+	elif key == Market.FLOODLIGHTS:
+		_log("FLOODLIGHTS_BOUGHT")
 	elif key == Market.BATTERY:
 		var extra := battery_capacity_s - old_capacity
 		for f in forklifts:
@@ -400,6 +733,8 @@ func _add_forklift() -> void:
 	var new_id := forklifts.size()
 	var f := Forklift.new(new_id, homes[new_id % homes.size()], speed_pct)
 	f.battery_s = battery_capacity_s
+	if config.breaks_enabled:
+		f.break_due_s = now + config.break_every_s
 	forklifts.append(f)
 	kpi.forklifts += 1  # utilisation counts the bigger fleet
 	_log("FORKLIFT_BOUGHT", {"forklift_id": new_id})
@@ -418,7 +753,7 @@ func live_kpis() -> Dictionary:
 		"on_time_rate_pct": 100.0 * kpi.loaded / kpi.unloaded if kpi.unloaded else 0.0,
 		"yard_queue": yard.size(),
 		"utilisation_pct": 100.0 * kpi.forklift_busy_s / (forklifts.size() * elapsed),
-		"score": 10 * kpi.loaded - 25 * kpi.missed - config.travel_penalty_per_m * travel_m,
+		"score": 10 * kpi.loaded - 25 * kpi.missed - config.travel_penalty_per_m * travel_m + kpi.bonus,
 		"credits": credits,
 	}
 
@@ -511,6 +846,11 @@ func _new_outbound_truck(route: int, deadline_s: int) -> OutboundTruck:
 
 func _arrivals() -> void:
 	for truck in arrivals.release(now):
+		if config.special_cargo:
+			truck.cold = _cargo_rng.randi_range(1, 100) <= config.cold_truck_pct
+			for p in truck.pallets:
+				p.cold = truck.cold
+				p.priority = not truck.cold and _cargo_rng.randi_range(1, 100) <= config.priority_pct
 		yard.append(truck)
 		_log("TRUCK_ARRIVED", {"truck_id": truck.id})
 
@@ -534,7 +874,7 @@ func _dock(truck: InboundTruck, door: DockDoor) -> void:
 	yard.erase(truck)
 	door.dock(truck)
 	truck.docked_s = now
-	truck.unload_timer = config.unload_time_s
+	truck.unload_timer = unload_time_s()
 	kpi.yard_waits_s.append(now - truck.arrival_s)
 	_log("DOCKED", {"truck_id": truck.id, "door_id": door.id})
 
@@ -552,9 +892,13 @@ func _unload() -> void:
 			var pallet := truck.take_pallet()
 			pallet.unloaded_s = now
 			pallet.due_s = outbound_truck(pallet.route).deadline_s
+			if pallet.priority:
+				pallet.due_s -= config.priority_lead_s  # the rules fetch it sooner
+			if pallet.cold:
+				pallet.due_s = mini(pallet.due_s, now + config.cold_limit_s)
 			staging.add(pallet, now, door.position)
 			kpi.unloaded += 1
-			truck.unload_timer = config.unload_time_s
+			truck.unload_timer = unload_time_s()
 			_log("PALLET_UNLOADED", {"truck_id": truck.id, "pallet_id": pallet.id, "door_id": door.id})
 		if truck.is_empty:
 			door.undock()
@@ -569,6 +913,9 @@ func _dispatch() -> void:
 			continue
 		if forklift.charge_requested:
 			_go_to_charger(forklift)
+			continue
+		if forklift.break_requested:
+			_go_on_break(forklift)
 			continue
 		var candidates := staging.unclaimed()
 		if candidates.is_empty():
@@ -587,8 +934,15 @@ func _dispatch() -> void:
 func _move_forklifts() -> void:
 	var charging := 0
 	for forklift in forklifts:
+		forklift.speed_pct = speed_pct * (config.tired_speed_pct if is_tired(forklift) else 100) / 100
 		match forklift.state:
-			Forklift.State.IDLE, Forklift.State.DOWN:
+			Forklift.State.IDLE, Forklift.State.DOWN, Forklift.State.ON_BREAK:
+				continue
+			Forklift.State.TO_BREAK:
+				if forklift.advance():
+					forklift.state = Forklift.State.ON_BREAK
+					forklift.break_until = now + config.break_s
+					_log("BREAK_STARTED", {"forklift_id": forklift.id})
 				continue
 			Forklift.State.TO_CHARGER:
 				if forklift.advance():
@@ -624,6 +978,10 @@ func _move_forklifts() -> void:
 			var truck := outbound_truck(pallet.route)
 			truck.load(pallet, now)
 			kpi.loaded += 1
+			if pallet.priority:
+				kpi.priority_loaded += 1
+				kpi.bonus += config.priority_bonus
+				_log("PRIORITY_LOADED", {"pallet_id": pallet.id})
 			credits += config.credits_per_pallet
 			credits_earned += config.credits_per_pallet
 			_log("LOADED", {"pallet_id": pallet.id, "truck_id": truck.id, "forklift_id": forklift.id})
@@ -663,6 +1021,7 @@ func _random_events() -> void:
 	if not random_events:
 		return
 	_weather_events()
+	_emergencies()
 	if fire_door == null and credits > config.fire_min_credits and _sky_rng.randf() < 1.0 / config.fire_mtbf_s:
 		var doors: Array[DockDoor] = []
 		for d in inbound_doors + outbound_doors:
@@ -688,9 +1047,11 @@ func _random_events() -> void:
 			break_forklift(working[_event_rng.randi_range(0, working.size() - 1)])
 
 
-## Jammed doors and stopped forklifts fix themselves when their time is up; fires burn.
+## Jammed doors and stopped forklifts fix themselves when their time is up; fires burn; the
+## ambulance and the police arrive.
 func _recoveries() -> void:
 	_burn()
+	_help_arrives()
 	for door in inbound_doors + outbound_doors:
 		if door.jammed_until >= 0 and now >= door.jammed_until:
 			_unjam(door)

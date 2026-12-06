@@ -9,6 +9,7 @@ var door_id := -1
 var docked_s := -1
 var empty_s := -1
 var unload_timer := 0
+var cold := false  ## 3D: a reefer truck, every pallet chilled
 
 var is_empty: bool:
 	get:

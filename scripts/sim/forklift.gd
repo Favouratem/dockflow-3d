@@ -2,7 +2,7 @@ class_name Forklift
 extends RefCounted
 ## Carries one pallet at a time: idle -> to pickup -> to drop -> idle (dockflow/core/entities.py).
 
-enum State { IDLE, TO_PICKUP, TO_DROP, TO_CHARGER, CHARGING, DOWN }
+enum State { IDLE, TO_PICKUP, TO_DROP, TO_CHARGER, CHARGING, DOWN, TO_BREAK, ON_BREAK }
 
 var id: int
 var position: Vector2i
@@ -17,6 +17,12 @@ var battery_s := INF  ## seconds of work left; infinite when batteries are off
 var broken := false
 var down_until := -1  ## when a DOWN forklift recovers on its own
 var charge_requested := false  ## go to the charger once the current delivery is done
+## 3D: the driver. Breaks are due at break_due_s; break_requested sends them after this delivery.
+var break_due_s := -1
+var break_until := -1
+var break_requested := false
+var injured := false  ## the driver is hurt: the forklift waits for the ambulance
+var home := Vector2i.ZERO  ## the forklift's bay, where its driver takes breaks
 var speed_pct := 100  ## cells per 100 seconds of driving
 var move_credit := 0  ## driving progress towards the next cell, in percent
 ## 3D only: the cells entered during the last step, for drawing the drive between steps.
@@ -30,6 +36,7 @@ var flat: bool:
 func _init(forklift_id: int, cell: Vector2i, speed := 100) -> void:
 	id = forklift_id
 	position = cell
+	home = cell
 	speed_pct = speed
 
 

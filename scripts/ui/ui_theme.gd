@@ -95,10 +95,10 @@ static func framed(parent: Control, colour := PANEL, border := Color(0, 0, 0, 0)
 	return panel
 
 
-## The shift clock: 0 s is 06:00.
-static func clock(seconds: int) -> String:
-	var minutes := 6 * 60 + seconds / 60
-	return "%02d:%02d" % [minutes / 60, minutes % 60]
+## The shift clock: 0 s is the shift's start hour (06:00 unless the late shift).
+static func clock(seconds: int, start_hour := 6) -> String:
+	var minutes := start_hour * 60 + seconds / 60
+	return "%02d:%02d" % [(minutes / 60) % 24, minutes % 60]
 
 
 ## A countdown or wait as mm:ss.

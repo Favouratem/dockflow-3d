@@ -38,5 +38,5 @@ static func requirements() -> PackedStringArray:
 	var lines := PackedStringArray()
 	for rule in RULES:
 		var trucks := "no truck" if rule.max_trucks_waiting == 0 else "<= %d" % rule.max_trucks_waiting
-		lines.append("%d star%s: on time >= %d %%, %s waiting at 14:00" % [rule.stars, "s" if rule.stars > 1 else "", rule.min_on_time_pct, trucks])
+		lines.append("%d star%s: on time >= %d %%, %s waiting at the end" % [rule.stars, "s" if rule.stars > 1 else "", rule.min_on_time_pct, trucks])
 	return lines

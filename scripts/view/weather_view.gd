@@ -4,6 +4,8 @@ extends Node3D
 ## "Rain drops" texture, snow as soft flakes drifting down, round the part of the town in view.
 ## The sky darkens and greys for rain and turns pale for snow, and snow settles on the grass
 ## (Materials.set_snow) while it falls and melts slowly after. Changes fade in over a few seconds.
+## It also draws the time of day (darkness, set by NightLights from the shift clock): an orange
+## dusk, then a dark blue night under a pale moon.
 
 const RAIN_TEXTURE := "res://assets/fab/rain/textures/_-_-_baseColor.png"
 const FADE_S := 3.0  ## real seconds for the sky to change
@@ -21,6 +23,7 @@ var _rain_amount := 0.0
 var _snow_amount := 0.0
 var _snow_cover := 0.0
 var _base := {}  ## the clear-sky values of what the weather changes
+var darkness := 0.0  ## 0 by day .. 1 at night
 
 
 func setup(rig: IsoCameraRig, env: Environment, sun_light: DirectionalLight3D) -> void:
@@ -30,7 +33,8 @@ func setup(rig: IsoCameraRig, env: Environment, sun_light: DirectionalLight3D) -
 	var sky := env.sky.sky_material as ProceduralSkyMaterial
 	_base = {
 		"sun": sun.light_energy, "ambient": env.ambient_light_energy, "saturation": env.adjustment_saturation,
-		"top": sky.sky_top_color, "horizon": sky.sky_horizon_color,
+		"top": sky.sky_top_color, "horizon": sky.sky_horizon_color, "sun_colour": sun.light_color,
+		"ground": sky.ground_horizon_color, "ground_bottom": sky.ground_bottom_color,
 	}
 	_rain = _make_rain()
 	_snow = _make_snow()
@@ -68,12 +72,17 @@ func _process(delta: float) -> void:
 	# The sky: grey for rain, pale for snow.
 	var grey := _rain_amount
 	var pale := _snow_amount
-	sun.light_energy = _base.sun * (1.0 - 0.45 * grey - 0.3 * pale)
-	environment.ambient_light_energy = _base.ambient * (1.0 - 0.15 * grey + 0.1 * pale)
+	var night := darkness
+	var dusk := 4.0 * night * (1.0 - night)  # 1 half way through the twilight
+	sun.light_energy = _base.sun * (1.0 - 0.45 * grey - 0.3 * pale) * (1.0 - 0.82 * night)
+	sun.light_color = (_base.sun_colour as Color).lerp(Color(1.0, 0.62, 0.38), dusk * 0.8).lerp(Color(0.62, 0.72, 1.0), night)
+	environment.ambient_light_energy = _base.ambient * (1.0 - 0.15 * grey + 0.1 * pale) * (1.0 - 0.6 * night)
 	environment.adjustment_saturation = _base.saturation * (1.0 - 0.3 * grey - 0.25 * pale)
 	var sky := environment.sky.sky_material as ProceduralSkyMaterial
-	sky.sky_top_color = (_base.top as Color).lerp(Color(0.42, 0.46, 0.52), grey).lerp(Color(0.78, 0.82, 0.88), pale)
-	sky.sky_horizon_color = (_base.horizon as Color).lerp(Color(0.6, 0.62, 0.66), grey).lerp(Color(0.92, 0.93, 0.95), pale)
+	sky.sky_top_color = (_base.top as Color).lerp(Color(0.42, 0.46, 0.52), grey).lerp(Color(0.78, 0.82, 0.88), pale) 		.lerp(Color(0.03, 0.05, 0.13), night)
+	sky.sky_horizon_color = (_base.horizon as Color).lerp(Color(0.6, 0.62, 0.66), grey).lerp(Color(0.92, 0.93, 0.95), pale) 		.lerp(Color(0.95, 0.5, 0.28), dusk * 0.7).lerp(Color(0.1, 0.12, 0.22), night * night)
+	sky.ground_horizon_color = (_base.ground as Color).lerp(Color(0.08, 0.09, 0.14), night)
+	sky.ground_bottom_color = (_base.ground_bottom as Color).lerp(Color(0.03, 0.03, 0.05), night)
 	environment.fog_enabled = grey + pale > 0.01
 	environment.fog_light_color = Color(0.55, 0.58, 0.63).lerp(Color(0.9, 0.92, 0.95), pale / maxf(0.01, grey + pale))
 	environment.fog_density = 0.00035 * grey + 0.0003 * pale  # a light haze: the camera is far off

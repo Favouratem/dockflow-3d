@@ -22,9 +22,14 @@ const FOR_EVENT := {
 	"INBOUND_DOOR_JAMMED": "miss", "OUTBOUND_DOOR_JAMMED": "miss", "FORKLIFT_BROKE_DOWN": "miss",
 	"FORKLIFT_BATTERY_EMPTY": "miss", "FORKLIFT_CHARGED": "load",
 	"FIRE_STARTED": "fire_alarm", "FIRE_DAMAGE": "miss", "FIRE_OUT": "dock",
+	"DRIVER_INJURED": "alarm_injury", "THEFT_STARTED": "theft_alarm", "PALLET_STOLEN": "miss",
+	"THIEVES_CAUGHT": "dock", "THIEVES_ESCAPED": "miss", "DRIVER_REPLACED": "dock",
+	"COLD_SPOILED": "miss", "PRIORITY_LOADED": "priority", "BREAK_STARTED": "break_bell",
+	"BREAK_OVER": "break_bell", "FORKLIFT_TO_CHARGER": "forklift_beep", "PICKED": "",
 }
 ## A cue that has a stand-in among the 2D game's cues while it is not generated.
-const FALLBACK := {"fire_alarm": "miss"}
+const FALLBACK := {"fire_alarm": "miss", "alarm_injury": "miss", "theft_alarm": "miss", "priority": "load",
+	"break_bell": "", "forklift_beep": "", "ambulance_siren": "siren", "police_siren": "siren"}
 const MUSIC_BUS := "Music"
 const SFX_BUS := "SFX"
 const FADE_S := 1.5  ## loops and music fade in and out over this

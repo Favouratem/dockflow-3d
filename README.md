@@ -25,8 +25,18 @@ a shift with those choices at once.
 
 **Main menu** (as the 2D game): Up/Down choose a row and Left/Right change it: difficulty (Easy, Normal,
 Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO, EDD, nearest, weighted) and
-random events (on, off). Enter starts the shift in place, H shows the high scores, S the settings (sound, volume,
-start speed, player name), T the tutorial, Esc quits.
+random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, V the replays,
+S the settings (sound, volumes, start speed, player name), T the tutorial, Esc quits.
+
+**Campaign** (W): a week of five shifts. Monday is calm (Easy, clear sky), Tuesday normal, Wednesday snows all day,
+Thursday is the late shift (14:00-22:00, into the dark) and Friday is rush hour. The credits left at the end of a
+day and the market upgrades bought carry over to the next day. A day needs at least one star to move on; a lost
+day is played again. After Friday the week's score is the sum of its days. Saved in `campaign.json`.
+
+**Replays** (V): every finished shift is recorded (`replays/*.json`, the newest 20): its options, seed and the
+player's actions with the simulated second of each. The simulation is deterministic, so a replay plays the same
+shift again, hands off: 1 2 3 speed, P pause, J last alert, click a forklift to follow it, Esc menu. The results
+screen has a Replay button for the shift just played.
 
 **During a shift:**
 
@@ -47,7 +57,12 @@ start speed, player name), T the tutorial, Esc quits.
 | F | Free the selected forklift (all of them when none is selected) |
 | Click a jammed door | Repair it at once |
 | Click the FIRE STATION while a door burns | Call the fire brigade (40 cr): the engine drives over and puts the fire out |
-| M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries |
+| Click the HOSPITAL when a driver is hurt | Call an ambulance (30 cr): a stand-in driver takes over after the paramedics |
+| Click the POLICE station when thieves are in the yard | Call the police (30 cr): the patrol car catches them |
+| B | Send the selected forklift's driver on break now |
+| J | Slide the view to the last alert (fire, jam, breakdown, hurt driver, thieves) |
+| G | Follow the selected forklift (pan to stop) |
+| M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries, 4 yard floodlights (late shift only) |
 | R | Restart the shift |
 | Esc | Back to the menu |
 
@@ -143,16 +158,49 @@ The rules are the 2D game's, second for second. What differs:
   breaks out at a dock door about every 90 minutes: nothing passes the door, and every 3 minutes the staged pallet
   nearest it burns (a miss). Calling the brigade (`call_fire_brigade`, 40 cr) puts it out 4 minutes later plus
   90 s of spraying; left alone it burns out after 40 minutes. The settings are in `ScenarioConfig`.
+  The weather is planned for the whole shift at its start (`weather_plan`, `forecast()`), so the top bar shows a
+  forecast ("Rain from 07:28"); `forced_weather` gives one kind all shift (the campaign's snowy Wednesday).
+- More new rules, each behind its own switch, all off in `ScenarioConfig.make()` (the 2D tests) and on in `game()`:
+  - **The clock and the dark** (`start_hour`, `sunset_hour` 19:30, `sunrise_hour`): the late shift runs
+    14:00-22:00. After dark unloading takes 60 % longer unless the market's yard floodlights (45 cr) are bought.
+  - **Special cargo** (`special_cargo`): 15 % of trucks are reefers whose chilled pallets spoil after 25 minutes in
+    staging (a miss); 10 % of other pallets are priority, fetched 15 minutes sooner and worth +5 on the score.
+  - **Driver breaks** (`breaks_enabled`): a break of 10 minutes is due every 3 hours (staggered). Past due a
+    driver drives at 75 % speed; 30 minutes past due they stop and take it anyway, dropping what they carry. B sends
+    a driver early, at a good moment.
+  - **Emergencies** (`emergencies`): about every 4.5 hours a driver is hurt and the forklift stops until the
+    ambulance (30 cr) has come and gone; about every 4 hours, with 4 or more pallets staged, thieves park at an
+    exit and take a staged pallet every 3 minutes for up to 20 minutes, unless the police (30 cr) come first.
+  - `act(action, args)` is every player action by name with plain arguments; only actions that worked are
+    recorded in `actions`, which is what a replay plays again.
 
 `scripts/view/sim_view.gd` runs the simulation and shows it: forklifts drive along the cells they move each second,
 staged pallets stand in their slots coloured by route (as in 2D, a pallet appears in staging when it is unloaded),
 labels above the doors show what is docked, each route's departure time and jams ("R1 mm:ss | n" as in 2D), the
 claimed pallets and each forklift's path are marked on the floor, and the HUD shows the clock, credits, KPIs and grade. Inbound trucks leave the map edge early enough to reach the gate at their arrival time;
-the next outbound truck waits at the gate while the last one leaves.
+the next outbound truck waits at the gate while the last one leaves. Priority pallets wear a gold cap, chilled ones
+a blue cap that reddens as they near spoiling. `night_lights.gd` draws the time of day: an orange dusk, then a
+dark sky, glowing street lamps and lit windows (a global shader value, `night`), lamps in the yards and the hall,
+headlights on the forklifts and, once bought, floodlight masts. `responders.gd` drives the ambulance from the
+HOSPITAL and the patrol car from the POLICE station, and parks the thieves' van in the exit yard.
 
 ```
-godot --headless --path . --script res://tools/balance.gd -- seeds=5 [calm]
+godot --headless --path . --script res://tools/balance.gd -- seeds=5 [calm] [late]
 ```
+
+The automatic player there also calls the ambulance and the police, sends tired drivers on break and buys the
+floodlights after dark. With all the new rules on it gets 1 to 2 stars on Easy and Normal; a player who plans the
+breaks and answers emergencies quickly does better.
+
+## Windows build
+
+```
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
+```
+
+exports `build\windows\DockFlow3D.exe` and `DockFlow3D.pck` with the "Windows Desktop" preset in
+`export_presets.cfg` (keep both files together). It needs the Godot 4.7.2 export templates
+(Editor > Manage Export Templates). `build/` is not committed: the build contains the Fab assets.
 
 ## Assets
 
@@ -192,8 +240,10 @@ Run `git lfs install` once on each machine before cloning.
 
 The game plays the 2D game's four cues (dock, load, miss, depart) and, once they are made, the generated sounds
 listed in `assets/audio/sounds.json`: rain and wind with the weather, a quiet warehouse hum during a shift, the fire's
-crackle and alarm, the fire engine's siren and hose (positional: louder where the camera looks), and music behind
-the menu and during a shift. A sound that is not made yet is silent, so the game works without them. Settings has
+crackle and alarm, the fire engine's siren and hose (positional: louder where the camera looks), the ambulance's
+and police car's sirens, alarms for a hurt driver and for thieves, a forklift beeper, a break bell, a reward chime
+for priority pallets, a night ambience after dark, and music behind the menu and during a shift. A missing alarm
+falls back on the 2D game's cues, a missing siren on the fire engine's. A sound that is not made yet is silent, so the game works without them. Settings has
 Volume, Music and Effects.
 
 `tools/generate_audio.py` makes them, with Higgsfield or files from anywhere. It needs ffmpeg, numpy and requests.
@@ -217,8 +267,8 @@ it again with `--force`.
 Higgsfield's API docs only document image and video models, so the audio model paths in `sounds.json` are a guess:
 if a request fails, the tool prints the API's answer, and the path from your API console goes in
 `models.sfx.path` or `models.music.path`. Check Higgsfield's terms for using generated audio in a game you share,
-and keep the API key out of the repository (the tool reads it from the environment only). When exporting the
-game, add `*.json` to the export's non-resource files so `sounds.json` ships.
+and keep the API key out of the repository (the tool reads it from the environment only). The export preset
+already lists `*.json` as non-resource files, so `sounds.json` ships with the build.
 
 ## Tests
 
@@ -229,8 +279,9 @@ godot --headless --path . --script res://tests/run_tests.gd
 The suites port the 2D game's core tests: `test_simulation.gd` (simulation, forklift control, manual docking),
 `test_entities.gd` (entities, arrivals, KPIs, grading, config, path-finding), `test_strategies.gd` and
 `test_events.gd` (random events, batteries, charging, the market), and `test_game.gd` (settings, high scores,
-the CSV event log, the tutorial's steps, the menu's choices) and `test_weather_fire.gd` (rain, snow, fires and the
-fire brigade). Checks that compare exact numbers of a Python
+the CSV event log, the tutorial's steps, the menu's choices), `test_weather_fire.gd` (rain, snow, fires and the
+fire brigade), `test_shift_features.gd` (the dark, special cargo, breaks, ambulance and police, the forecast) and
+`test_campaign_replay.gd` (the campaign week, replays play the same shift). Checks that compare exact numbers of a Python
 run test the same property instead, since the random numbers differ. `tests/suite.gd` has the shared helpers.
 
 `scripts/view/main.gd` also takes options for check runs; `--screenshot=C:/path/shot.png` saves one frame and quits:
@@ -244,3 +295,7 @@ godot --path . -- --zoom=300 --nohud --screenshot=C:/tmp/town.png
 
 `--weather=rain|snow` sets the weather for the shift, `--fire=n` sets door n on fire (0-3 the IN doors, 4-7 the
 exits), `--brigade` calls the fire brigade, `--nohud` hides the panels, and `--zoom` may go past the play limit.
+`--start=14` plays the late shift and `--forecast=snow` plans one kind of weather all shift; `--injure` and
+`--ambulance`, `--theft` and `--police` start and answer the emergencies, `--floodlights` buys the floodlights,
+and `--cargo` puts priority and chilled pallets in staging. For example the night: `--start=14 --floodlights
+--wait=21600 --zoom=100`.

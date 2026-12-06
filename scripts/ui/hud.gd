@@ -61,6 +61,7 @@ var _highlight: Highlight
 var _top_bar: PanelContainer
 var _yard_panel: PanelContainer
 var _dash_panel: PanelContainer
+var _cargo_row: HBoxContainer
 
 
 func _ready() -> void:
@@ -157,6 +158,8 @@ func _build_dashboard() -> void:
 	for row: Array in [["on_time", "Pallets on time"], ["missed", "Pallets missed"], ["rate", "On-time rate"],
 			["queue", "Yard queue"], ["util", "Forklift utilisation"], ["score", "Score"]]:
 		_dash.add_child(_row(row[0], row[1]))
+	_cargo_row = _row("cargo", "Priority / spoiled / stolen")
+	_dash.add_child(_cargo_row)
 	var grade_row := HBoxContainer.new()
 	grade_row.add_child(_dim("Grade now"))
 	_grade = UiTheme.label("", 16, UiTheme.ACCENT)
@@ -295,7 +298,7 @@ func _build_overlays() -> void:
 	_market_credits = UiTheme.label("", 24, UiTheme.ACCENT, true)
 	head.add_child(_market_credits)
 	box.add_child(UiTheme.label("The clock stops while the market is open. Upgrades last until the end of the shift.", 14, UiTheme.TEXT_DIM))
-	for i in 3:
+	for i in 4:
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.PANEL_LIGHT, 1.0, 10))
 		box.add_child(card)
@@ -319,7 +322,7 @@ func _build_overlays() -> void:
 		var buy := UiTheme.button("Buy  (%d)" % (i + 1), func() -> void: market_buy.emit(index), 16, 110)
 		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(buy)
-		_market_rows.append({"name": name_label, "description": description, "owned": owned, "price": price, "buy": buy})
+		_market_rows.append({"card": card, "name": name_label, "description": description, "owned": owned, "price": price, "buy": buy})
 	_market_message = UiTheme.label("", 16, UiTheme.HIGHLIGHT)
 	_market_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_market_message)
@@ -357,7 +360,7 @@ func refresh() -> void:
 		return
 	_weather.text = view.weather_text()
 	_weather.add_theme_color_override("font_color", {Simulation.Weather.RAIN: Color8(140, 185, 255), Simulation.Weather.SNOW: Color8(235, 245, 255)}.get(sim.weather, UiTheme.TEXT_DIM))
-	var fire := view.fire_text()
+	var fire := view.alert_text()
 	_fire_banner.visible = fire != "" and (view.tutorial == null or not view.tutorial.active)
 	if fire != _fire_text.text:
 		_fire_text.text = fire
@@ -365,9 +368,13 @@ func refresh() -> void:
 		_fire_banner.offset_left = -_fire_banner.size.x / 2.0
 		_fire_banner.offset_right = _fire_banner.size.x / 2.0
 	var cfg := sim.config
-	_clock.text = "%s  /  %s" % [UiTheme.clock(sim.now), UiTheme.clock(cfg.shift_seconds)]
+	_clock.text = "%s  /  %s" % [UiTheme.clock(sim.now, cfg.start_hour), UiTheme.clock(cfg.shift_seconds, cfg.start_hour)]
 	_clock_bar.value = 100.0 * sim.now / cfg.shift_seconds
 	_difficulty.text = SimView.DIFFICULTY_TITLES[view.difficulty] + ("  |  Tutorial" if view.tutorial != null else "")
+	if view.options.has("day_title"):
+		_difficulty.text = view.options.day_title
+	if not view.replay.is_empty():
+		_difficulty.text += "  |  REPLAY"
 	if view.paused or view.market_open:
 		_speed.text = "PAUSED"
 		_speed.add_theme_color_override("font_color", UiTheme.ACCENT)
@@ -388,6 +395,9 @@ func refresh() -> void:
 	_values.util.text = "%.0f %%" % live.utilisation_pct
 	_values.score.text = "%.0f" % live.score
 	_values.score.add_theme_color_override("font_color", UiTheme.ACCENT)
+	_cargo_row.visible = cfg.special_cargo or cfg.emergencies
+	_values.cargo.text = "%d / %d / %d" % [sim.kpi.priority_loaded, sim.kpi.spoiled, sim.kpi.stolen]
+	_values.cargo.add_theme_color_override("font_color", UiTheme.BAD if sim.kpi.spoiled + sim.kpi.stolen > 0 else UiTheme.TEXT)
 	var grade := sim.grade()
 	_grade.text = "%s  %s" % [grade.star_text, grade.title]
 	_grade.add_theme_color_override("font_color", UiTheme.ACCENT if grade.won else UiTheme.BAD)
@@ -436,6 +446,7 @@ func _refresh_market() -> void:
 	var items := sim.market()
 	for i in _market_rows.size():
 		var row: Dictionary = _market_rows[i]
+		row.card.visible = i < items.size()
 		if i >= items.size():
 			continue
 		var item: Dictionary = items[i]

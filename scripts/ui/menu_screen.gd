@@ -3,12 +3,15 @@ extends Control
 ## The 2D game's main menu (dockflow/ui/states/menu.py), over the live 3D scene: difficulty, door
 ## control, forklift rule and random events, then Start shift (Enter), High scores (H),
 ## Settings (S), Tutorial (T) and Quit (Esc). Up/Down choose a row, Left/Right change it.
-## The high-score and settings pages open in the same panel.
+## The high-score and settings pages open in the same panel; so do the campaign week (W, Campaign)
+## and the recorded shifts to watch again (V, Replays).
 
 signal start_pressed(options: Dictionary)
 signal tutorial_pressed(options: Dictionary)
 signal quit_pressed
 signal settings_saved
+signal campaign_pressed(options: Dictionary)  ## play the campaign's next day (with the menu's choices)
+signal replay_pressed(path: String)
 
 const DIFFICULTIES := ["easy", "normal", "rush_hour"]
 const DOORS := ["manual", "fcfs", "greedy", "hungarian"]
@@ -18,6 +21,7 @@ const VOLUMES := ["0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %",
 
 var settings: GameSettings
 var scores: HighScores
+var campaign: Campaign
 var page := "main"
 var _choices := [1, 0, 0, 0]  ## difficulty, door, rule, events
 var _focus := 0
@@ -65,6 +69,8 @@ func show_page(which: String) -> void:
 		"main": _main_page()
 		"scores": _scores_page()
 		"settings": _settings_page()
+		"campaign": _campaign_page()
+		"replays": _replays_page()
 	_recentre.call_deferred()
 
 
@@ -89,6 +95,7 @@ func _main_page() -> void:
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_body.add_child(grid)
 	for b: Array in [["Start shift", "Enter", _start], ["High scores", "H", func() -> void: show_page("scores")],
+			["Campaign", "W", func() -> void: show_page("campaign")], ["Replays", "V", func() -> void: show_page("replays")],
 			["Settings", "S", func() -> void: show_page("settings")], ["Tutorial", "T", _tutorial],
 			["Quit", "Esc", func() -> void: quit_pressed.emit()]]:
 		var button := UiTheme.button("%s   %s" % [b[0], b[1]], b[2], 19, 196)
@@ -105,6 +112,56 @@ func _scores_page() -> void:
 	_title("High scores", 44)
 	_body.add_child(ResultsScreen.score_table(scores, -1))
 	_back_button()
+
+
+func _campaign_page() -> void:
+	_title("Campaign: week %d" % campaign.week, 44)
+	_centred("Five shifts. Credits and market upgrades carry over; a day needs a star to move on.", 15, UiTheme.TEXT_DIM)
+	for line in campaign.day_lines():
+		var label := _centred(line, 20, UiTheme.HIGHLIGHT if line.begins_with(">") else UiTheme.TEXT)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if campaign.day > 0 and not campaign.finished:
+		var bought := []
+		for key in campaign.upgrades:
+			bought.append("%s x%d" % [key, campaign.upgrades[key]])
+		_centred("Brought along: %d credits%s" % [maxi(campaign.credits, 0), ("  |  " + ", ".join(bought)) if not bought.is_empty() else ""], 16, UiTheme.ACCENT)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	_body.add_child(buttons)
+	if campaign.finished:
+		_centred("Week done! Score %.0f  (best week %.0f)" % [campaign.week_score, campaign.best_week], 24, UiTheme.GOOD, true)
+		buttons.add_child(UiTheme.button("Next week   N", _new_week, 18, 200))
+	else:
+		buttons.add_child(UiTheme.button("Play %s   Enter" % Campaign.DAYS[campaign.day].name, _play_day, 18, 240))
+		if campaign.day > 0:
+			buttons.add_child(UiTheme.button("Start over   N", _new_week, 18, 200))
+	buttons.add_child(UiTheme.button("Back   Esc", func() -> void: show_page("main"), 18, 140))
+
+
+func _replays_page() -> void:
+	_title("Replays", 44)
+	var found := Replays.list()
+	if found.is_empty():
+		_centred("No replays yet: every finished shift is recorded.", 18, UiTheme.TEXT_DIM)
+	for i in mini(found.size(), 9):
+		var data: Dictionary = found[i]
+		var path: String = data.path
+		var button := UiTheme.button("%d   %s" % [i + 1, Replays.describe(data)], func() -> void: replay_pressed.emit(path), 16, 600)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_body.add_child(button)
+	_centred("1 - 9 watch  |  in a replay: 1 2 3 speed, J last alert, click a forklift to follow it", 14, UiTheme.TEXT_DIM)
+	_back_button()
+
+
+func _play_day() -> void:
+	campaign_pressed.emit(choices())
+
+
+func _new_week() -> void:
+	campaign.new_week()
+	campaign.save()
+	show_page("campaign")
 
 
 func _settings_page() -> void:
@@ -242,9 +299,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_ENTER, KEY_KP_ENTER: _start()
 			KEY_H: show_page("scores")
 			KEY_S: show_page("settings")
+			KEY_W: show_page("campaign")
+			KEY_V: show_page("replays")
 			KEY_T: _tutorial()
 			KEY_ESCAPE: quit_pressed.emit()
 			_: handled = false
+	elif page == "campaign" and (key == KEY_ENTER or key == KEY_KP_ENTER) and not campaign.finished:
+		_play_day()
+	elif page == "campaign" and key == KEY_N:
+		_new_week()
+	elif page == "replays" and key >= KEY_1 and key <= KEY_9:
+		var found := Replays.list()
+		if key - KEY_1 < found.size():
+			replay_pressed.emit(found[key - KEY_1].path)
 	elif key == KEY_ESCAPE or key == KEY_ENTER or key == KEY_KP_ENTER:
 		show_page("main")
 	else:

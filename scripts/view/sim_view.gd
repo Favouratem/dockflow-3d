@@ -18,9 +18,13 @@ extends Node
 ##   click the selected forklift again: it follows the rule again      F  free all forklifts
 ##   click a jammed door: repair it        M or click the MARKET kiosk: the market (1, 2, 3 buy)
 ##   click the FIRE STATION while a door burns: call the fire brigade (FireBrigade drives it)
+##   click the HOSPITAL when a driver is hurt, the POLICE when thieves are in the yard (Responders)
+##   B send the selected forklift's driver on break     J jump to the last alert   G follow the forklift
 ##   P / Space pause    1 2 3 speed    D forklift rule    A automatic doors    R restart    Esc menu
 ##   In the tutorial: Enter next step, Tab skip.
 ## demo: the shift that plays behind the menu, automatic, silent and without the HUD.
+## Every player action goes through Simulation.act, so a finished shift is saved as a replay
+## (Replays); a replay (options.replay) plays those actions again at their seconds, hands off.
 
 signal shift_over(summary: Dictionary)  ## {results, grade, difficulty, record}
 signal menu_requested
@@ -32,6 +36,8 @@ const PICK_PIXELS := 40.0
 const TAG_COLOURS := {"ok": Color8(140, 240, 150), "low": Color8(255, 200, 60), "empty": Color8(255, 90, 80)}
 const MANUAL := "manual"
 const PATH_DOTS := 600
+const COLD := Color8(120, 200, 255)
+const PRIORITY := Color8(255, 196, 30)
 
 var sim: Simulation
 var layout: TerminalLayout
@@ -39,6 +45,9 @@ var terminal: TerminalView
 var traffic: TruckTraffic
 var brigade: FireBrigade  ## the fire and the fire engine
 var weather_view: WeatherView  ## rain and snow
+var responders: Responders  ## the ambulance, the police and the thieves' van
+var night: NightLights  ## the time of day
+var camera_rig: IsoCameraRig
 var sounds: Sounds
 var hud: Hud
 var options := {}  ## the shift being played: difficulty, door, rule, events, seed, tutorial
@@ -55,6 +64,10 @@ var message := ""
 var market_message := ""
 var tutorial: Tutorial
 var record := true
+var replay: Dictionary = {}  ## the replay being played, or {}
+var replay_path := ""  ## where the last shift's replay was saved
+var last_alert := Vector3.INF  ## where the last emergency happened (J)
+var _replay_next := 0  ## replay actions already applied
 
 var _acc := 0.0  ## part of the next simulated second already shown
 var _cursor := 0  ## events already shown
@@ -65,6 +78,7 @@ var _route_materials: Array[StandardMaterial3D] = []
 var _pallets: MultiMeshInstance3D
 var _boxes: MultiMeshInstance3D
 var _claims: MultiMeshInstance3D
+var _badges: MultiMeshInstance3D  ## a cap on chilled (blue, reddening) and priority (gold) pallets
 var _dots: MultiMeshInstance3D
 var _door_labels := {}  ## "side:door" -> Label3D
 var _ring: MeshInstance3D
@@ -101,7 +115,9 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 
 
 ## Starts a shift. options: difficulty, door (manual, fcfs, greedy, hungarian), rule, events (bool),
-## seed (-1 or missing: from the clock), tutorial (bool), demo (bool), speed (1, 2 or 4).
+## seed (-1 or missing: from the clock), tutorial (bool), demo (bool), speed (1, 2 or 4),
+## start (the start hour: 6 or 14 for the late shift), weather ("", rain, snow or clear: all shift),
+## carry ({credits, upgrades} from the campaign's day before), replay (a Replays file's data).
 func start(shift_options: Dictionary) -> void:
 	_close_log()
 	options = shift_options.duplicate()
@@ -112,16 +128,24 @@ func start(shift_options: Dictionary) -> void:
 	var seed_value: int = options.get("seed", -1)
 	if seed_value < 0:
 		seed_value = int(Time.get_unix_time_from_system()) % 100000
-	var config := ScenarioConfig.game(difficulty, seed_value, options.get("events", true))
+	var config := ScenarioConfig.game(difficulty, seed_value, options.get("events", true), options.get("start", 6))
+	config.forced_weather = options.get("weather", "")
 	var strategy := DoorStrategies.make("fcfs" if door == MANUAL else door)
 	sim = Simulation.new(config, strategy, DispatchRules.make(rule), layout)
 	sim.auto_doors = door != MANUAL
+	var carry: Dictionary = options.get("carry", {})
+	if not carry.is_empty():
+		sim.carry_over(carry.get("credits", 0), carry.get("upgrades", {}))
+	replay = options.get("replay", {})
+	_replay_next = 0
+	replay_path = ""
+	last_alert = Vector3.INF
 	speed = options.get("speed", 1)
 	tutorial = Tutorial.new(self) if options.get("tutorial", false) else null
 	if tutorial:
 		tutorial.begin()
-	record = not demo and tutorial == null
-	if not demo and tutorial == null:
+	record = not demo and tutorial == null and replay.is_empty()
+	if record:
 		_log = EventLog.new()
 		_log.open(seed_value)
 	_acc = 0.0
@@ -138,6 +162,15 @@ func start(shift_options: Dictionary) -> void:
 	traffic.clear()
 	if brigade:
 		brigade.reset()
+	if responders:
+		responders.reset()
+	if camera_rig:
+		camera_rig.follow_node(null)
+	for i in sim.forklifts.size():
+		if i < terminal.forklifts.size():
+			var lamp := terminal.forklifts[i].get_node_or_null("Headlight")
+			if lamp:
+				lamp.visible = false
 	for node in terminal.forklifts:
 		node.queue_free()
 	terminal.forklifts.clear()
@@ -169,6 +202,7 @@ func _process(delta: float) -> void:
 		var steps := 0
 		while _acc >= 1.0 and not sim.finished and steps < 400:
 			_record_starts()
+			_replay_actions()
 			sim.step()
 			_acc -= 1.0
 			steps += 1
@@ -184,9 +218,14 @@ func _process(delta: float) -> void:
 		_pose(i, delta)
 	if brigade:
 		brigade.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
+	if responders:
+		responders.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
+	if night:
+		night.sync(sim, clampf(_acc, 0.0, 1.0))
 	if weather_view:
 		weather_view.show_weather(sim.weather)
 	sounds.set_level("warehouse", 0.0 if demo or spd <= 0.0 else 1.0)
+	sounds.set_level("night", 0.0 if demo or weather_view == null else weather_view.darkness)
 	if not sim.notices.is_empty():
 		if not demo:
 			say(sim.notices[-1])
@@ -229,7 +268,10 @@ func _finish() -> void:
 		start(options)  # the menu's shift loops
 		return
 	hud.refresh()
-	shift_over.emit({"results": sim.results(), "grade": sim.grade(), "difficulty": difficulty, "record": record})
+	if record:
+		replay_path = Replays.save(options, sim, options.get("carry", {}))
+	shift_over.emit({"results": sim.results(), "grade": sim.grade(), "difficulty": difficulty, "record": record,
+		"options": options, "sim": sim, "replay": not replay.is_empty()})
 
 
 ## Leaves the shift for the menu: the log is closed and the scene keeps running as the demo.
@@ -282,6 +324,16 @@ func _play_events() -> void:
 				traffic.dock(1, _out_key(truck), e.door_id, _out_colour(e.door_id))
 			"FORKLIFT_BOUGHT":
 				_add_forklift_node(sim.forklifts[e.forklift_id])
+			"FIRE_STARTED", "INBOUND_DOOR_JAMMED", "OUTBOUND_DOOR_JAMMED":
+				var inbound: bool = e.event == "INBOUND_DOOR_JAMMED" or (e.event == "FIRE_STARTED" and e.get("inbound", false))
+				var doors := sim.inbound_doors if inbound else sim.outbound_doors
+				if e.has("door_id") and e.door_id < doors.size():
+					last_alert = layout.cell_to_world(doors[e.door_id].position)
+			"THEFT_STARTED":
+				last_alert = layout.cell_to_world(sim.outbound_doors[e.door_id].position) + Vector3(0, 0, 18)
+			"DRIVER_INJURED", "FORKLIFT_BROKE_DOWN", "FORKLIFT_BATTERY_EMPTY", "DRIVER_TO_BREAK":
+				if e.forklift_id < sim.forklifts.size() and e.event != "DRIVER_TO_BREAK":
+					last_alert = layout.cell_to_world(sim.forklifts[e.forklift_id].position)
 
 
 func _play_cues() -> void:
@@ -370,19 +422,29 @@ func _pose(i: int, delta: float) -> void:
 	var status := "%d%%" % roundi(level * 100.0) if sim.config.events_enabled else ""
 	match f.state:
 		Forklift.State.DOWN:
-			status = "BROKEN" if f.broken else "FLAT"
+			status = "HURT" if f.injured else ("BROKEN" if f.broken else "FLAT")
+		Forklift.State.TO_BREAK:
+			status += " > break"
+		Forklift.State.ON_BREAK:
+			status = "BREAK " + UiTheme.countdown(f.break_until - sim.now)
 		Forklift.State.CHARGING:
 			status += (" repair" if f.broken else " charging") if sim.is_charging(f) else " queued"
 		Forklift.State.TO_CHARGER:
 			status += " > charger"
 	if f.charge_requested:
 		status += " > charger"
+	if f.break_requested:
+		status += " > break"
+	elif sim.is_tired(f):
+		status += " tired"
 	if sim.forklift_routes.has(f.id):
 		status += " R%d" % (sim.forklift_routes[f.id] + 1)
 	tag.text = ("F%d %s" % [f.id + 1, status]).strip_edges()
 	tag.modulate = TAG_COLOURS.ok if level > 0.5 else (TAG_COLOURS.low if level > 0.2 else TAG_COLOURS.empty)
 	if f.state == Forklift.State.DOWN:
 		tag.modulate = TAG_COLOURS.empty
+	elif f.state == Forklift.State.ON_BREAK or f.state == Forklift.State.TO_BREAK or sim.is_tired(f):
+		tag.modulate = Color8(190, 170, 255)
 	if i == selected:
 		_ring.position = node.position + Vector3(0, 0.05, 0)
 
@@ -394,6 +456,7 @@ func _update_scene() -> void:
 	var pallets := _pallets.multimesh
 	var boxes := _boxes.multimesh
 	var claims := _claims.multimesh
+	var badges := _badges.multimesh
 	var hidden := Basis.IDENTITY.scaled(Vector3.ZERO)
 	for slot in sim.staging.capacity:
 		var p := sim.staging.pallet_at(slot)
@@ -402,11 +465,19 @@ func _update_scene() -> void:
 			pallets.set_instance_transform(slot, Transform3D(hidden, at))
 			boxes.set_instance_transform(slot, Transform3D(hidden, at))
 			claims.set_instance_transform(slot, Transform3D(hidden, at))
+			badges.set_instance_transform(slot, Transform3D(hidden, at))
 		else:
 			pallets.set_instance_transform(slot, Transform3D(Basis.IDENTITY, at + Vector3(0, 0.08, 0)))
 			boxes.set_instance_transform(slot, Transform3D(Basis(Vector3.UP, (p.id % 4) * 0.2), at + Vector3(0, 0.62, 0)))
 			boxes.set_instance_color(slot, route_colour(p.route))
 			claims.set_instance_transform(slot, Transform3D(Basis.IDENTITY if p.claimed_by >= 0 else hidden, at + Vector3(0, 0.03, 0)))
+			var special := p.cold or p.priority
+			badges.set_instance_transform(slot, Transform3D(Basis.IDENTITY if special else hidden, at + Vector3(0, 1.13, 0)))
+			if p.cold:  # blue while fresh, red as it nears spoiling
+				var age := clampf(float(sim.now - p.unloaded_s) / sim.config.cold_limit_s, 0.0, 1.0)
+				badges.set_instance_color(slot, COLD.lerp(Color8(255, 60, 50), age * age))
+			elif p.priority:
+				badges.set_instance_color(slot, PRIORITY)
 	var dots := _dots.multimesh
 	var n := 0
 	for f in sim.forklifts:
@@ -434,6 +505,10 @@ func _make_staging() -> void:
 	ring.inner_radius = 0.78
 	ring.outer_radius = 0.95
 	_claims = _multimesh(ring, Models.material(Color8(26, 28, 34)), count)
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.vertex_color_use_as_albedo = true
+	cap_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_badges = _multimesh(_box_mesh(Vector3(0.8, 0.08, 0.8)), cap_mat, count, true)
 	var dot := CylinderMesh.new()
 	dot.top_radius = 0.13
 	dot.bottom_radius = 0.13
@@ -522,6 +597,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if paused:
 			paused = false
+		elif not replay.is_empty():
+			var picked := _pick_forklift(event.position)  # a replay only watches: click to follow
+			if picked >= 0 and camera_rig:
+				camera_rig.follow_node(terminal.forklifts[picked])
 		elif not market_open and not sim.finished:
 			_click(event.position)
 		_after_input()
@@ -542,8 +621,8 @@ func _key(event: InputEventKey) -> bool:
 	var key := event.keycode
 	if market_open:
 		match key:
-			KEY_1, KEY_2, KEY_3, KEY_KP_1, KEY_KP_2, KEY_KP_3:
-				_buy((key - KEY_1) if key <= KEY_3 else (key - KEY_KP_1))
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
+				_buy((key - KEY_1) if key <= KEY_4 else (key - KEY_KP_1))
 			KEY_M, KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_P:
 				_close_market()
 			_:
@@ -569,6 +648,19 @@ func _key(event: InputEventKey) -> bool:
 			return true
 	if sim.finished:
 		return false
+	if not replay.is_empty():
+		match key:
+			KEY_P, KEY_SPACE:
+				paused = true
+			KEY_1, KEY_KP_1, KEY_2, KEY_KP_2, KEY_3, KEY_KP_3:
+				speed = SPEEDS[(key - KEY_1) if key <= KEY_3 else (key - KEY_KP_1)]
+			KEY_J:
+				_jump_to_alert()
+			KEY_ESCAPE:
+				menu_requested.emit()
+			_:
+				return false
+		return true
 	match key:
 		KEY_P, KEY_SPACE:
 			paused = true
@@ -587,6 +679,19 @@ func _key(event: InputEventKey) -> bool:
 		KEY_C:
 			if selected >= 0:
 				_charge(sim.forklifts[selected])
+		KEY_B:
+			if selected >= 0:
+				_send_on_break(sim.forklifts[selected])
+			else:
+				say("Select a forklift first, then B sends its driver on break")
+		KEY_J:
+			_jump_to_alert()
+		KEY_G:
+			if selected >= 0 and camera_rig:
+				camera_rig.follow_node(terminal.forklifts[selected])
+				say("Following forklift %d (pan to stop)" % (selected + 1))
+			else:
+				say("Select a forklift first, then G follows it")
 		KEY_M:
 			_open_market()
 		KEY_R:
@@ -606,8 +711,15 @@ func _click(screen: Vector2) -> void:
 	if selected >= 0 and terminal.station.contains(point) and sim.config.events_enabled:
 		_charge(sim.forklifts[selected])
 		return
-	if sim.config.events_enabled and brigade and brigade.clicked(point, screen, get_viewport().get_camera_3d()):
+	var camera := get_viewport().get_camera_3d()
+	if sim.config.events_enabled and brigade and brigade.clicked(point, screen, camera):
 		_call_brigade()
+		return
+	if sim.config.events_enabled and responders and responders.clicked_hospital(point, screen, camera):
+		_call_ambulance()
+		return
+	if sim.config.events_enabled and responders and responders.clicked_police(point, screen, camera):
+		_call_police()
 		return
 	if door != null and door.burning:
 		say("%s is on fire! Click the FIRE STATION to call the fire brigade (%d cr)" % [sim.door_name(door), sim.config.fire_call_cost])
@@ -617,7 +729,7 @@ func _click(screen: Vector2) -> void:
 		return
 	if selected >= 0 and door != null and not door.inbound:
 		var f := sim.forklifts[selected]
-		sim.assign_forklift(f, door.id)
+		sim.act("assign", [f.id, door.id])
 		say("Forklift %d now serves route R%d" % [f.id + 1, door.id + 1])
 		clear_selection()
 		return
@@ -631,7 +743,7 @@ func _click(screen: Vector2) -> void:
 		return
 	if door != null and door.inbound and selected_truck >= 0:
 		var waiting := _yard_truck(selected_truck)
-		if waiting != null and sim.request_dock(waiting, door):
+		if waiting != null and sim.act("dock", [waiting.id, door.id]):
 			say("Truck %d docks at IN %d" % [waiting.id + 1, door.id + 1])
 			selected_truck = -1
 		else:
@@ -659,7 +771,7 @@ func _click_forklift(index: int) -> void:
 	selected_truck = -1
 	var f := sim.forklifts[index]
 	if index == selected:
-		sim.assign_forklift(f, -1)
+		sim.act("assign", [f.id, -1])
 		clear_selection()
 		say("Forklift %d follows the rule again" % (f.id + 1))
 		return
@@ -681,7 +793,7 @@ func clear_selection() -> void:
 func _repair(door: DockDoor) -> void:
 	var door_name := ("IN %d" % (door.id + 1)) if door.inbound else ("R%d" % (door.id + 1))
 	var cost := sim.config.door_repair_cost
-	if sim.repair_door(door):
+	if sim.act("repair", [door.inbound, door.id]):
 		say("%s door repaired for %d credits" % [door_name, cost])
 		sounds.play("dock")
 	else:
@@ -695,10 +807,88 @@ func _call_brigade() -> void:
 		say("No fire: the fire brigade stays at the station")
 	elif sim.brigade_called_s >= 0:
 		say("The fire engine is on its way to %s" % sim.door_name(sim.fire_door))
-	elif sim.call_fire_brigade():
+	elif sim.act("brigade"):
 		sounds.play("depart")
 	else:
 		say("The fire brigade costs %d credits, you have %d" % [sim.config.fire_call_cost, sim.credits])
+
+
+## The HOSPITAL was clicked: send the ambulance to a hurt driver.
+func _call_ambulance() -> void:
+	clear_selection()
+	if sim.injured_forklift == null:
+		say("Nobody is hurt: the ambulance stays at the hospital")
+	elif sim.ambulance_called_s >= 0:
+		say("The ambulance is on its way")
+	elif sim.act("ambulance"):
+		sounds.play("depart")
+	else:
+		say("The ambulance costs %d credits, you have %d" % [sim.config.ambulance_cost, sim.credits])
+
+
+## The POLICE station was clicked: send a patrol car to the thieves.
+func _call_police() -> void:
+	clear_selection()
+	if sim.theft_door < 0:
+		say("No thieves: the police stay at the station")
+	elif sim.police_called_s >= 0:
+		say("The police are on their way")
+	elif sim.act("police"):
+		sounds.play("depart")
+	else:
+		say("The police cost %d credits, you have %d" % [sim.config.police_cost, sim.credits])
+
+
+func _send_on_break(f: Forklift) -> void:
+	if not sim.config.breaks_enabled:
+		say("No driver breaks in this shift")
+	elif sim.act("break", [f.id]):
+		say("Forklift %d's driver goes on break (%d min)" % [f.id + 1, sim.config.break_s / 60])
+		clear_selection()
+	else:
+		say("Forklift %d's driver cannot go on break now" % (f.id + 1))
+
+
+## J: the view slides to where the last emergency happened.
+func _jump_to_alert() -> void:
+	if last_alert == Vector3.INF or camera_rig == null:
+		say("No alerts yet")
+		return
+	camera_rig.glide_to(last_alert)
+
+
+## Before each simulated second of a replay: the recorded actions of that second.
+func _replay_actions() -> void:
+	var list: Array = replay.get("actions", [])
+	while _replay_next < list.size() and int(list[_replay_next].t) <= sim.now:
+		var a: Dictionary = list[_replay_next]
+		_replay_next += 1
+		if not sim.act(a.do, a.args):
+			push_warning("replay: %s %s at %d did not work" % [a.do, a.args, sim.now])
+		_play_events()
+
+
+## The emergency that needs the player most, for the HUD banner: a fire, a hurt driver, thieves.
+func alert_text() -> String:
+	var fire := fire_text()
+	if fire != "":
+		return fire
+	if sim == null:
+		return ""
+	var cfg := sim.config
+	if sim.injured_forklift != null:
+		var who := "Forklift %d's driver is hurt" % (sim.injured_forklift.id + 1)
+		if sim.ambulance_called_s < 0:
+			return "%s!  Click the HOSPITAL to call an ambulance (%d cr)" % [who, cfg.ambulance_cost]
+		if sim.now < sim.ambulance_arrives_s:
+			return "%s: the ambulance arrives in %s" % [who, UiTheme.countdown(sim.ambulance_arrives_s - sim.now)]
+		return "%s: the paramedics are with them (%s)" % [who, UiTheme.countdown(sim.ambulance_arrives_s + cfg.treatment_s - sim.now)]
+	if sim.theft_door >= 0:
+		var where := "Thieves at EXIT %d" % (sim.theft_door + 1)
+		if sim.police_called_s < 0:
+			return "%s!  Click the POLICE station (%d cr), %s before they go" % [where, cfg.police_cost, UiTheme.countdown(sim.theft_started_s + cfg.theft_max_s - sim.now)]
+		return "%s: the police arrive in %s" % [where, UiTheme.countdown(sim.police_arrive_s - sim.now)]
+	return ""
 
 
 ## The fire, for the HUD's banner and the door label; "" when nothing burns.
@@ -717,19 +907,27 @@ func fire_text() -> String:
 func weather_text() -> String:
 	if sim == null or not sim.config.events_enabled:
 		return ""
+	var text := "Clear sky"
 	match sim.weather:
 		Simulation.Weather.RAIN:
-			return "Rain: batteries drain %d%% faster" % (sim.config.rain_battery_drain_pct - 100)
+			text = "Rain: batteries drain %d%% faster" % (sim.config.rain_battery_drain_pct - 100)
 		Simulation.Weather.SNOW:
-			return "Snow: doors jam %dx as often" % sim.config.snow_door_failure_factor
-	return "Clear sky"
+			text = "Snow: doors jam %dx as often" % sim.config.snow_door_failure_factor
+	var spell := sim.forecast()
+	if sim.weather == Simulation.Weather.CLEAR and not spell.is_empty() and spell.start_s > sim.now:
+		text += "  |  %s from %s" % [Simulation.WEATHER_NAMES[spell.kind].capitalize(), UiTheme.clock(spell.start_s, sim.config.start_hour)]
+	elif sim.weather != Simulation.Weather.CLEAR and not spell.is_empty() and spell.end_s < sim.config.shift_seconds:
+		text += " until %s" % UiTheme.clock(spell.end_s, sim.config.start_hour)
+	if sim.is_dark():
+		text += "  |  Dark" + ("" if sim.upgrades[Market.FLOODLIGHTS] > 0 else ": unloading slower (floodlights at the market)")
+	return text
 
 
 ## Sends a forklift to the charging station, paying credits.
 func _charge(f: Forklift) -> void:
 	clear_selection()
 	var price := sim.charge_price(f)
-	if sim.send_to_charger(f):
+	if sim.act("charge", [f.id]):
 		say("Forklift %d goes to the charger (%s: %d credits)" % [f.id + 1, "repair" if f.broken else "charge", price])
 	elif sim.credits < price:
 		say("Forklift %d needs %d credits, you have %d" % [f.id + 1, price, sim.credits])
@@ -739,19 +937,19 @@ func _charge(f: Forklift) -> void:
 
 func _release_forklifts() -> void:
 	for f in sim.forklifts:
-		sim.assign_forklift(f, -1)
+		sim.act("assign", [f.id, -1])
 	clear_selection()
 	say("All forklifts follow the rule again")
 
 
 func _cycle_rule() -> void:
 	var next: String = DispatchRules.NAMES[(DispatchRules.NAMES.find(sim.dispatch_rule.name) + 1) % DispatchRules.NAMES.size()]
-	sim.dispatch_rule = DispatchRules.make(next)
+	sim.act("rule", [next])
 	say("Forklifts now use rule: " + next)
 
 
 func _toggle_doors() -> void:
-	sim.auto_doors = not sim.auto_doors
+	sim.act("auto_doors", [not sim.auto_doors])
 	selected_truck = -1
 	say("Doors: " + door_mode_text())
 
@@ -762,7 +960,7 @@ func _open_market() -> void:
 		return
 	clear_selection()
 	market_open = true
-	market_message = "Press 1, 2 or 3 to buy"
+	market_message = "Press 1 - %d to buy" % sim.market().size()
 
 
 func _close_market() -> void:
@@ -777,7 +975,7 @@ func _buy(index: int) -> void:
 	var item: Dictionary = items[index]
 	if sim.upgrades[item.key] >= item.limit:
 		market_message = item.name + " is sold out"
-	elif sim.buy(item.key):
+	elif sim.act("buy", [item.key]):
 		market_message = "Bought: " + item.name
 		sounds.play("load")
 		_play_events()  # a bought forklift joins at once
@@ -847,7 +1045,10 @@ func selection_text() -> String:
 			lines[0] += "  battery %d %%%s" % [roundi(sim.level(f) * 100.0), "  BROKEN" if f.broken else ""]
 		if sim.forklift_routes.has(f.id):
 			lines[0] += "  serves R%d" % (sim.forklift_routes[f.id] + 1)
-		lines.append("Click an exit door" + (" or the charger (C, %d cr)" % sim.charge_price(f) if sim.config.events_enabled else "") + "; click it again to free it")
+		if sim.config.breaks_enabled:
+			var due := f.break_due_s - sim.now
+			lines.append("Driver: " + ("on break" if f.state == Forklift.State.ON_BREAK else ("tired, needs a break (B)" if due <= 0 else "break due in %s (B: now)" % UiTheme.countdown(due))))
+		lines.append("Click an exit door" + (" or the charger (C, %d cr)" % sim.charge_price(f) if sim.config.events_enabled else "") + "; click it again to free it  |  G follow")
 		return "\n".join(lines)
 	if selected_truck >= 0:
 		return "Truck %d selected: click a free IN door" % (selected_truck + 1)
@@ -864,8 +1065,11 @@ func help_lines() -> PackedStringArray:
 	])
 	if cfg.events_enabled:
 		lines.append("Charge %d cr  |  forklift repair %d  |  click jammed door: %d" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
-		lines.append("M or click MARKET: buy speed, forklifts, batteries")
-		lines.append("Fire: click the FIRE STATION (%d cr)  |  rain drains batteries  |  snow jams doors" % cfg.fire_call_cost)
+		lines.append("M or click MARKET: upgrades")
+		lines.append("Click FIRE STATION %d%s cr" % [cfg.fire_call_cost, (" | HOSPITAL %d | POLICE %d" % [cfg.ambulance_cost, cfg.police_cost]) if cfg.emergencies else ""])
+	if cfg.special_cargo:
+		lines.append("Gold: priority +%d  |  blue: chilled, %d min" % [cfg.priority_bonus, cfg.cold_limit_s / 60])
+	lines.append(("B break  |  " if cfg.breaks_enabled else "") + "J last alert  |  G follow")
 	lines.append("View: arrows or right-drag, wheel zoom, Q / E turn")
 	return lines
 

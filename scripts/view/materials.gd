@@ -75,6 +75,24 @@ static func set_snow(amount: float) -> void:
 			(_cache[key] as ShaderMaterial).set_shader_parameter("snow", amount)
 
 
+## The glowing head of a street lamp: dark by day, bright after dark (set_night).
+static func lamp_glow() -> StandardMaterial3D:
+	if not _cache.has("lamp glow"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color8(230, 226, 210)
+		m.emission_enabled = true
+		m.emission = Color8(255, 214, 150)
+		m.emission_energy_multiplier = 0.0
+		_cache["lamp glow"] = m
+	return _cache["lamp glow"]
+
+
+## 0 by day .. 1 at night: the lamps glow and the lit rooms in the facades shine.
+static func set_night(amount: float) -> void:
+	lamp_glow().emission_energy_multiplier = amount * 4.0
+	RenderingServer.global_shader_parameter_set(&"night", amount)
+
+
 ## A textured surface (stone, metal_panel ...) laid in world space, with its normal map.
 static func surface(surface_name: String, tint := Color.WHITE, scale := 0.25) -> StandardMaterial3D:
 	var key := "surface %s %s %.3f" % [surface_name, tint.to_html(), scale]

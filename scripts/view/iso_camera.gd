@@ -22,6 +22,8 @@ extends Node3D
 @onready var camera: Camera3D = $Camera3D
 
 var home := Vector3.ZERO
+var follow: Node3D = null  ## a node the view keeps centred (a forklift); panning lets go of it
+var _glide := Vector3.INF  ## a point the view slides to (an alert); INF when none
 var _yaw := 45.0
 var _yaw_target := 45.0
 var _dragging := false
@@ -37,6 +39,18 @@ func _ready() -> void:
 func focus(point: Vector3) -> void:
 	home = point
 	position = point
+
+
+## Slides the view to a point over a moment (stops following).
+func glide_to(point: Vector3) -> void:
+	follow = null
+	_glide = Vector3(point.x, 0.0, point.z)
+
+
+## Keeps a node centred until the player pans, or null to stop.
+func follow_node(node: Node3D) -> void:
+	follow = node
+	_glide = Vector3.INF
 
 
 ## Turn the view by steps of 90 degrees at once (no animation).
@@ -81,11 +95,20 @@ func _process(delta: float) -> void:
 		pan.x += 1.0
 	if pan != Vector2.ZERO and orbit_speed == 0.0:
 		_pan(pan.normalized() * pan_speed * (camera.size / 34.0) * delta)
+	var target := _glide
+	if follow != null and is_instance_valid(follow) and follow.is_inside_tree():
+		target = Vector3(follow.global_position.x, 0.0, follow.global_position.z)
+	if target != Vector3.INF:
+		position = position.lerp(target, clampf(6.0 * delta, 0.0, 1.0))
+		if _glide != Vector3.INF and position.distance_to(_glide) < 0.2:
+			_glide = Vector3.INF
 	camera.size = exp(lerpf(log(camera.size), log(zoom), clampf(10.0 * delta, 0.0, 1.0)))
 	_place_camera()
 
 
 func _pan(amount: Vector2) -> void:
+	follow = null
+	_glide = Vector3.INF
 	var right := global_basis.x
 	var forward := -global_basis.z
 	right.y = 0.0
@@ -121,4 +144,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_E:
 			_yaw_target += 90.0
 		elif event.keycode == KEY_HOME:
+			follow = null
+			_glide = Vector3.INF
 			position = home

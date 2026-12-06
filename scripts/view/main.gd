@@ -36,6 +36,9 @@ var menu := MenuScreen.new()
 var results := ResultsScreen.new()
 var brigade := FireBrigade.new()
 var weather := WeatherView.new()
+var responders := Responders.new()
+var night := NightLights.new()
+var campaign := Campaign.load_from()
 var _last_options := {}
 
 
@@ -56,12 +59,17 @@ func _ready() -> void:
 	ui.add_child(menu)
 	menu.settings = settings
 	menu.scores = scores
+	menu.campaign = campaign
+	menu.campaign_pressed.connect(_play_day)
+	menu.replay_pressed.connect(_play_replay)
 	menu.start_pressed.connect(_start)
 	menu.tutorial_pressed.connect(_start_tutorial)
 	menu.quit_pressed.connect(func() -> void: get_tree().quit())
 	menu.settings_saved.connect(_apply_settings)
 	results.back_pressed.connect(_to_menu)
 	results.again_pressed.connect(_again)
+	results.next_day_pressed.connect(_next_day)
+	results.replay_pressed.connect(_play_replay)
 	results.visible = false
 	var ear := AudioListener3D.new()  # positional sounds are heard from the point the camera looks at
 	camera_rig.add_child(ear)
@@ -74,14 +82,25 @@ func _ready() -> void:
 	weather.sounds = sounds
 	add_child(weather)
 	weather.setup(camera_rig, $WorldEnvironment.environment, $Sun)
+	responders.name = "Responders"
+	responders.sounds = sounds
+	add_child(responders)
+	responders.setup(layout, world)
+	night.name = "NightLights"
+	add_child(night)
+	night.setup(layout, terminal, weather)
 	sim_view.brigade = brigade
 	sim_view.weather_view = weather
+	sim_view.responders = responders
+	sim_view.night = night
+	sim_view.camera_rig = camera_rig
 	sim_view.setup(layout, terminal, traffic, sounds, hud)
 	sim_view.shift_over.connect(_on_shift_over)
 	sim_view.menu_requested.connect(_to_menu)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
-	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0).merge(world.fire_station)  # the station must be clickable
+	# The fire station, hospital and police station must be clickable.
+	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0).merge(world.fire_station).merge(world.hospital).merge(world.police)
 	camera_rig.focus(layout.center())
 	var args := OS.get_cmdline_user_args()
 	var direct := {}
@@ -99,6 +118,10 @@ func _ready() -> void:
 			direct.rule = value
 		elif arg.begins_with("--events="):
 			direct.events = value != "off"
+		elif arg.begins_with("--start="):
+			direct.start = int(value)
+		elif arg.begins_with("--forecast="):
+			direct.weather = value
 		elif arg.begins_with("--tutorial="):
 			direct.tutorial_step = int(value) - 1
 		elif arg == "--menu":
@@ -128,7 +151,29 @@ func _ready() -> void:
 			sim.credits = maxi(sim.credits, 200)
 			sim.start_fire(sim.inbound_doors[n] if n < 4 else sim.outbound_doors[n - 4])
 		elif arg == "--brigade":
-			sim.call_fire_brigade()
+			sim.act("brigade")
+		elif arg == "--injure":
+			sim.credits = maxi(sim.credits, 200)
+			sim.injure(sim.forklifts[0])
+		elif arg == "--ambulance":
+			sim.act("ambulance")
+		elif arg == "--theft":
+			sim.credits = maxi(sim.credits, 200)
+			for i in 6:
+				sim.staging.add(Pallet.new(9000 + i, 1), 0)
+			sim.start_theft(1)
+		elif arg == "--police":
+			sim.act("police")
+		elif arg == "--floodlights":
+			sim.credits = maxi(sim.credits, 200)
+			sim.act("buy", [Market.FLOODLIGHTS])
+		elif arg.begins_with("--cargo"):
+			for i in 8:  # special pallets in staging, to look at
+				var p := Pallet.new(9100 + i, i % 4)
+				p.cold = i % 2 == 0
+				p.priority = not p.cold
+				p.unloaded_s = sim.now - i * 200
+				sim.staging.add(p, sim.now)
 		elif arg == "--nohud":
 			hud.modulate.a = 0.0
 	for arg in args:
@@ -190,7 +235,44 @@ func _again() -> void:
 	sim_view.restart()
 
 
+## The campaign's next day (or the lost day again, or the week summary after Friday).
+func _play_day(choices: Dictionary = {}) -> void:
+	if campaign.finished:
+		_to_menu()
+		menu.show_page("campaign")
+		return
+	if choices.is_empty():
+		choices = menu.choices()
+	var options := campaign.options_for_day(choices)
+	options.speed = settings.speed
+	_last_options = options
+	_play(options)
+
+
+func _next_day() -> void:
+	_play_day()
+
+
+## Watches a recorded shift again.
+func _play_replay(path: String) -> void:
+	var data := Replays.load_file(path)
+	if data.is_empty():
+		push_warning("replay %s cannot be read" % path)
+		return
+	var options: Dictionary = data.options.duplicate()
+	options.replay = data
+	if not (data.carry as Dictionary).is_empty():
+		options.carry = data.carry
+	options.speed = settings.speed
+	_play(options)
+
+
 func _on_shift_over(summary: Dictionary) -> void:
+	var day_of: Campaign = null
+	if summary.options.has("day") and not summary.replay:
+		campaign.finish_day(summary.sim)
+		campaign.save()
+		day_of = campaign
 	var rank := -2
 	if summary.record:
 		rank = scores.add({
@@ -200,7 +282,7 @@ func _on_shift_over(summary: Dictionary) -> void:
 		if rank >= 0:
 			sounds.play("depart")
 	sounds.music("music_menu")
-	results.show_results(summary, scores, rank)
+	results.show_results(summary, scores, rank, day_of, sim_view.replay_path)
 	results.visible = true
 
 

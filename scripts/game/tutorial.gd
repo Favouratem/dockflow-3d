@@ -100,6 +100,8 @@ func _init(sim_view: SimView) -> void:
 func begin() -> void:
 	var sim := view.sim
 	sim.random_events = false  # only the staged events until the tutorial is over
+	sim.config.special_cargo = false  # the plain rules while learning
+	sim.config.breaks_enabled = false
 	sim.credits = STARTER_CREDITS
 	sim.door_strategy = DoorStrategies.make("greedy")  # used when the player presses A
 
