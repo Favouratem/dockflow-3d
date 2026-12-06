@@ -30,6 +30,7 @@ const SHELF_LEVELS := [0.0, 2.2, 4.2, 6.2]  ## floor and beam tops of the shelf 
 
 var layout: TerminalLayout
 var forklifts: Array[Node3D] = []
+var station: ChargingStation
 var _inst := Instancer.new(100.0)
 var _rng := RandomNumberGenerator.new()
 
@@ -253,16 +254,34 @@ func _make_forklift(cell: Vector2i, number: int) -> void:
 	forklift.position = layout.cell_to_world(cell)
 	add_child(forklift)
 	forklifts.append(forklift)
-	forklift.add_child(_label("F%d" % (number + 1), Vector3(0, 3.0, 0), Models.SAFETY_YELLOW))
+	var tag := _label("F%d" % (number + 1), Vector3(0, 3.0, 0), Models.SAFETY_YELLOW)
+	tag.name = "Tag"
+	forklift.add_child(tag)
+	# A pallet with a box on the forks, shown while the forklift carries one.
+	var load := Node3D.new()
+	load.name = "Load"
+	load.visible = false
+	forklift.add_child(load)
+	var pallet := MeshInstance3D.new()
+	pallet.mesh = BoxMesh.new()
+	pallet.mesh.size = Vector3(1.1, 0.15, 1.1)
+	pallet.material_override = Models.material(Models.WOOD)
+	pallet.position = Vector3(0, 0.25, 1.35)
+	load.add_child(pallet)
+	var box := MeshInstance3D.new()
+	box.mesh = BoxMesh.new()
+	box.mesh.size = Vector3(1.0, 0.9, 1.0)
+	box.material_override = Models.material(Models.CARDBOARD)
+	box.position = Vector3(0, 0.78, 1.35)
+	load.add_child(box)
 
 
-func _make_charger(cell: Vector2i) -> void:
-	var at := layout.cell_to_world(cell)
-	for i in 3:
-		var pad := at + Vector3(-i * 2.4, 0, 0)
-		_box("ChargerPad", Vector3(2.0, 0.03, 2.4), pad + Vector3(0, 0.015, 0), CHARGER.darkened(0.35))
-		_box("ChargerPost", Vector3(0.5, 1.6, 0.4), pad + Vector3(0, 0.8, -1.2), CHARGER)
-	add_child(_label("CHARGER", at + Vector3(-2.4, 3.0, 0), CHARGER))
+## The forklift charging station (see ChargingStation), on layout.charger_area.
+func _make_charger(_cell: Vector2i) -> void:
+	station = ChargingStation.new()
+	station.name = "ChargingStation"
+	add_child(station)
+	station.build(layout)
 
 
 func _make_market(cell: Vector2i) -> void:

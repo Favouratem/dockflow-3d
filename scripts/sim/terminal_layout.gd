@@ -22,7 +22,8 @@ var inbound_doors: Array[Vector2i] = []
 var outbound_doors: Array[Vector2i] = []
 var staging_cells: Array[Vector2i] = []
 var forklift_homes: Array[Vector2i] = []
-var charger_cell: Vector2i
+var charger_cell: Vector2i  ## where forklifts drive to charge: the station's entry
+var charger_area := Rect2i()  ## the charging station's footprint (hall only; blocks forklifts)
 var market_cell: Vector2i
 ## Hall furniture, for the view (all of it blocks forklifts):
 var zones := {}  ## name -> Rect2i of cells, for floor paint and signs
@@ -130,7 +131,14 @@ static func hall(staging_slots: int = 72) -> TerminalLayout:
 		y += 4
 	for i in 20:  # forklifts start along the north main aisle; room for bought ones
 		l.forklift_homes.append(Vector2i(60 + i * 2, 17))
-	l.charger_cell = Vector2i(146, 18)
+	# The charging station: in the north-east corner of receiving, against the north wall east of
+	# delivery door 4, its open side facing south into the hall (and the camera): 12 m wide,
+	# 6 m deep. Forklifts drive to its entry cell in front.
+	l.charger_area = Rect2i(136, 1, 6, 3)
+	for cy in range(l.charger_area.position.y, l.charger_area.end.y):
+		for cx in range(l.charger_area.position.x, l.charger_area.end.x):
+			l.walkable[cy][cx] = false
+	l.charger_cell = Vector2i(139, 5)
 	l.market_cell = Vector2i(146, 92)
 	return l
 

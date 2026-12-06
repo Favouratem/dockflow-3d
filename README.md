@@ -17,6 +17,9 @@ godot --path .
 | Mouse wheel | Zoom, from one forklift out to the whole 1 km city |
 | W A S D, middle-drag | Pan |
 | Home | Back to the terminal |
+| Click a forklift | Select it (its battery shows in the top-left panel) |
+| Click the charging station, or C | Pay and send the selected forklift to charge (20 cr, a repair 35 cr) |
+| Esc | Clear the selection |
 
 ## Folders
 
@@ -59,6 +62,15 @@ godot --path .
 - `shaders/` and `scripts/view/materials.gd`: a facade shader that draws a window grid on every floor of any box
   (glass towers, brick, plain walls), animated lake water, tree crowns that sway and vary in colour, and grass ground
   that hides texture repeats from high above.
+- `scripts/sim/fleet.gd` ports the 2D game's batteries and charging station: a battery drains while a forklift
+  works, a flat one stops (and recovers on its own later), a trip to the charger costs credits (more for a repair),
+  the station charges two forklifts at a time and the others queue. The 3D clock runs 10x the 2D game's seconds:
+  a battery lasts 9 minutes, a full charge 1 minute. Until the simulation is ported, forklifts do demo work
+  (staging slot to exit door) and go to charge on their own below 20 % when there are credits.
+- `scripts/view/charging_station.gd` builds the FORKLIFT CHARGING STATION in the north-east corner of receiving:
+  canopy and sign, two charging points with charger units, live screens, cables and beacons, a queue box, the
+  rules board and a CHARGING OVERVIEW monitor with every forklift's battery. `scripts/view/fleet_view.gd` moves
+  the forklifts, shows their battery tags and runs the controls and HUD.
 - The simulation will be ported to `scripts/sim`. The 227 tests of the Python version are its specification.
 
 ## Assets
@@ -75,12 +87,15 @@ The scene uses these Fab packs, kept in `assets/fab/` and stored with Git LFS:
 | Water fountain (tiered) | `assets/fab/fountain` | fountains in the parks and roundabouts |
 | Rain drops circles | `assets/fab/rain` | kept for the weather, later |
 | Lighthouse | `assets/fab/lighthouse` | the lighthouse on the lake |
+| Stylized Energy Cell | `assets/fab/energy_cell` | the battery icon on the charging station sign |
+| Emergency Light | `assets/fab/emergency_light` | beacons on the charger units |
+| Trees and bush Pack (low poly) | `assets/fab/bushes` | potted plants at the charging station |
 | Grass Flowers, Uncut Grass, Brick, Stone, 10 2K Space PBR (metal panel) | `assets/fab/materials` | ground, lawns, brick walls, the lighthouse island (1024 px copies) |
 
 They are under the Fab Standard License: use in the game is allowed, but the raw files may not be
 redistributed, so keep this repository private. `tools/copy_fab_assets.ps1` copies the packs again
 from the Epic Games Launcher's Fab library, and `tools/copy_fab_materials.py` copies the surface
-textures (scaled down to 1024 px) and the lighthouse. The warehouse pack was downloaded without its textures,
+textures (scaled down to 1024 px) and the extra models (lighthouse, energy cell, emergency light, bushes). The warehouse pack was downloaded without its textures,
 so `scripts/view/models.gd` gives its meshes flat colours.
 
 `scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the hall; `surroundings.gd` the
@@ -91,3 +106,11 @@ godot --headless --path . --script res://tools/dump_models.gd -- res://assets/fa
 ```
 
 Run `git lfs install` once on each machine before cloning.
+
+## Tests
+
+```
+godot --headless --path . --script res://tests/run_tests.gd
+```
+
+`tests/test_fleet.gd` holds the charging rules, ported from the 2D game's `tests/test_events.py`.

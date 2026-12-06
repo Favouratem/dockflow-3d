@@ -122,6 +122,24 @@ static func prop(prop_name: String) -> Node3D:
 	return pivot(outer)
 
 
+## A named node from a model scene (a bush from a pack ...), scaled to `height` metres tall.
+static func part(scene_path: String, node_name: String, height: float) -> Node3D:
+	var model := scene(scene_path)
+	var source: Node3D = model.find_child(node_name, true, false) if model else null
+	if source == null:
+		push_warning("%s has no %s" % [scene_path, node_name])
+		return Node3D.new()
+	var copy: Node3D = source.duplicate()
+	copy.transform = Transform3D(_world_basis(source), Vector3.ZERO)
+	var holder := Node3D.new()
+	holder.add_child(copy)
+	holder.scale = Vector3.ONE * (height / maxf(bounds(holder).size.y, 0.001))
+	var outer := Node3D.new()
+	outer.add_child(holder)
+	model.free()
+	return pivot(outer)
+
+
 ## The tiered fountain, scaled to `width` metres across.
 static func fountain(width: float) -> Node3D:
 	var model := scene(FOUNTAIN)

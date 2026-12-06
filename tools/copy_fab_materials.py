@@ -32,7 +32,11 @@ MATERIALS = {
 # model folder -> pack folder, copied whole
 MODELS = {
     "lighthouse": "Lighthouse-42454f1c/gltf/converted/lighthouse_gltf_extracted",
+    "energy_cell": "Stylized_Energy_Cell-8b6970ce/gltf/converted/stylized_energy_cell_glt_extracted",
+    "emergency_light": "Emergency_Light-a8644426/gltf/converted/emergency_light_gltf_extracted",
+    "bushes": "Trees_and_bush_Pack_LOWPOLY-56107089/gltf/converted/trees_and_bush_pack_lowp_extracted",
 }
+MODEL_TEXTURE_SIZE = 1024  # model textures above this are scaled down in place (same name and format)
 
 
 def main() -> None:
@@ -60,6 +64,11 @@ def main() -> None:
                 target = out / path.relative_to(src)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, target)
+                if target.suffix.lower() in (".png", ".jpg", ".jpeg"):
+                    image = Image.open(target)
+                    if max(image.size) > MODEL_TEXTURE_SIZE:
+                        image.thumbnail((MODEL_TEXTURE_SIZE, MODEL_TEXTURE_SIZE), Image.LANCZOS)
+                        image.save(target, optimize=True) if target.suffix.lower() == ".png" else image.convert("RGB").save(target, quality=90)
         print(f"copied {name}")
 
 
