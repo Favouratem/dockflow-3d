@@ -1,10 +1,10 @@
 class_name MenuScreen
 extends Control
-## The 2D game's main menu (dockflow/ui/states/menu.py), over the live 3D scene: difficulty, door
-## control, forklift rule and random events, then Start shift (Enter), High scores (H),
-## Settings (S), Tutorial (T) and Quit (Esc). Up/Down choose a row, Left/Right change it.
-## The high-score and settings pages open in the same panel; so do the campaign week (W, Campaign)
-## and the recorded shifts to watch again (V, Replays).
+## The main menu, over the live 3D town (the demo shift plays on behind it, the camera circling).
+## On the left, over a navy fade, the DockFlow logo (assets/ui/logo.png) and the menu: Start shift
+## (Enter), Campaign (W), Tutorial (T), Replays (V), High scores (H), Settings (S), Quit (Esc). On the
+## right a card: the shift setup of the 2D game's menu (difficulty, door control, forklift rule,
+## random events; Up/Down choose a row, Left/Right change it), or the page picked on the left.
 
 signal start_pressed(options: Dictionary)
 signal tutorial_pressed(options: Dictionary)
@@ -18,6 +18,11 @@ const DOORS := ["manual", "fcfs", "greedy", "hungarian"]
 const RULES := ["fifo", "edd", "nearest", "weighted"]
 const EVENTS := ["on", "off"]
 const VOLUMES := ["0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"]
+const LOGO := "res://assets/ui/logo.png"
+const SIDE_WIDTH := 520.0  ## the logo and menu column, in UI pixels
+const NAVY := Color8(6, 30, 72)
+const NAVY_DEEP := Color8(2, 18, 46)
+const BLUE := Color8(36, 96, 200)
 
 var settings: GameSettings
 var scores: HighScores
@@ -29,22 +34,148 @@ var _rows: Array[Dictionary] = []  ## the selectors on the page shown: {name, va
 var _panel: PanelContainer
 var _body: VBoxContainer
 var _name_edit: LineEdit
+var _nav := {}  ## page -> its button in the menu column
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiTheme.get_theme()
-	_panel = UiTheme.framed(self, UiTheme.BG, UiTheme.ACCENT)
-	(_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.a = 0.84
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_panel.custom_minimum_size = Vector2(660, 0)
+	_build_side()
+	_panel = PanelContainer.new()
+	var card := UiTheme.panel_style(NAVY_DEEP, 0.86, 16)
+	card.border_color = Color(UiTheme.ACCENT, 0.9)
+	card.set_border_width_all(2)
+	card.set_content_margin_all(18)
+	card.shadow_color = Color(0, 0, 0, 0.45)
+	card.shadow_size = 12
+	_panel.add_theme_stylebox_override("panel", card)
+	add_child(_panel)
+	_panel.theme = _card_theme()
+	_panel.custom_minimum_size = Vector2(460, 0)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 10)
 	_panel.add_child(_body)
 	show_page("main")
+
+
+## The left column: a navy fade from the screen edge, the logo, and the menu buttons.
+func _build_side() -> void:
+	var fade := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(NAVY_DEEP, 0.96))
+	gradient.set_color(1, Color(NAVY_DEEP, 0.0))
+	gradient.add_point(0.7, Color(NAVY, 0.82))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 256
+	texture.height = 4
+	fade.texture = texture
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.anchor_bottom = 1.0
+	fade.offset_right = SIDE_WIDTH + 140.0
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(fade)
+	var column := VBoxContainer.new()
+	column.anchor_bottom = 1.0
+	column.offset_left = 14.0
+	column.offset_right = SIDE_WIDTH
+	column.offset_top = 6.0
+	column.offset_bottom = -16.0
+	column.add_theme_constant_override("separation", 7)
+	add_child(column)
+	var logo := TextureRect.new()
+	logo.texture = load(LOGO)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size = Vector2(SIDE_WIDTH - 14.0, (SIDE_WIDTH - 14.0) * 577.0 / 960.0)
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(logo)
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 7)
+	buttons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(buttons)
+	for b: Array in [["main", "Start shift", "Enter", _start], ["campaign", "Campaign", "W", func() -> void: show_page("campaign")],
+			["tutorial", "Tutorial", "T", _tutorial], ["replays", "Replays", "V", func() -> void: show_page("replays")],
+			["scores", "High scores", "H", func() -> void: show_page("scores")],
+			["settings", "Settings", "S", func() -> void: show_page("settings")], ["quit", "Quit", "Esc", func() -> void: quit_pressed.emit()]]:
+		var button := _menu_button(b[1], b[2], b[3], b[0] == "main")
+		buttons.add_child(button)
+		_nav[b[0]] = button
+
+
+## The game's theme with navy buttons rimmed in blue (yellow on hover), for the card's pages.
+func _card_theme() -> Theme:
+	var t := UiTheme.get_theme().duplicate() as Theme
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var fill := Color(NAVY, 0.95)
+		var rim := BLUE
+		match state:
+			"hover":
+				fill = NAVY.lightened(0.12)
+				rim = UiTheme.ACCENT
+			"pressed":
+				fill = NAVY.darkened(0.2)
+			"disabled":
+				rim = Color(BLUE, 0.3)
+		var box := UiTheme.panel_style(fill, fill.a, 8)
+		box.border_color = rim
+		box.set_border_width_all(2)
+		box.set_content_margin_all(8)
+		t.set_stylebox(state, "Button", box)
+	t.set_color("font_hover_color", "Button", UiTheme.ACCENT)
+	return t
+
+
+## A wide menu button: its name on the left and its key on the right, navy with a blue rim, or
+## yellow for the main one (Start shift); a yellow rim marks the page shown.
+func _menu_button(text: String, key: String, action: Callable, primary: bool) -> Button:
+	var button := Button.new()
+	button.text = "   " + text
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(340, 50 if primary else 40)
+	button.add_theme_font_size_override("font_size", 24 if primary else 19)
+	var ink := NAVY_DEEP if primary else UiTheme.TEXT
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, ink if primary or state == "font_color" else UiTheme.ACCENT)
+	button.add_theme_constant_override("outline_size", 1)
+	button.add_theme_color_override("font_outline_color", ink)
+	_style_button(button, primary, false)
+	button.pressed.connect(action)
+	var hint := UiTheme.label(key, 15, Color(NAVY_DEEP, 0.75) if primary else UiTheme.TEXT_DIM)
+	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	hint.offset_left = -70.0
+	hint.offset_right = -14.0
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(hint)
+	button.set_meta("primary", primary)
+	return button
+
+
+func _style_button(button: Button, primary: bool, active: bool) -> void:
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var fill := UiTheme.ACCENT if primary else Color(NAVY, 0.9)
+		var rim := Color8(255, 236, 150) if primary else BLUE
+		match state:
+			"hover":
+				fill = fill.lightened(0.12)
+				rim = UiTheme.ACCENT if not primary else Color.WHITE
+			"pressed":
+				fill = fill.darkened(0.15)
+		if active and not primary:
+			rim = UiTheme.ACCENT
+			fill = Color(NAVY.lightened(0.12), 0.95)
+		var box := UiTheme.panel_style(fill, fill.a, 10)
+		box.border_color = rim if state != "focus" else Color(0, 0, 0, 0)
+		box.set_border_width_all(2 if state != "focus" else 0)
+		box.border_width_bottom = 4 if state != "pressed" and state != "focus" else 2
+		box.set_content_margin_all(6)
+		if state == "focus":
+			box.bg_color = Color(0, 0, 0, 0)
+		button.add_theme_stylebox_override(state, box)
 
 
 ## The menu's choices as shift options.
@@ -71,41 +202,35 @@ func show_page(which: String) -> void:
 		"settings": _settings_page()
 		"campaign": _campaign_page()
 		"replays": _replays_page()
+	for key: String in _nav:
+		_style_button(_nav[key], _nav[key].get_meta("primary"), key == which)
 	_recentre.call_deferred()
 
 
-## Fits the panel to its page and centres it on the screen.
+## Fits the card to its page: the shift setup low on the right, so the town shows above it; the
+## other pages centred in the space right of the menu column.
 func _recentre() -> void:
 	_panel.reset_size()
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	if page == "main":
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 28)
+	else:
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 28)
 
 
 func _main_page() -> void:
-	_title("DockFlow 3D", 64)
-	_centred("Cross-docking terminal simulator", 22, UiTheme.TEXT_DIM)
-	_centred("Up/Down choose a row, Left/Right change it", 15, UiTheme.TEXT_DIM)
+	var head := HBoxContainer.new()
+	_body.add_child(head)
+	var title := UiTheme.label("Shift setup", 28, UiTheme.ACCENT, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var best: Variant = scores.best() if scores else null
+	head.add_child(UiTheme.label("Best %.0f" % best if best != null else "New here? Press T", 17,
+		UiTheme.TEXT_DIM if best != null else UiTheme.HIGHLIGHT))
 	_selector("Difficulty", DIFFICULTIES, _choices[0], func(i: int) -> void: _choices[0] = i)
 	_selector("Door control", DOORS, _choices[1], func(i: int) -> void: _choices[1] = i)
 	_selector("Forklift rule", RULES, _choices[2], func(i: int) -> void: _choices[2] = i)
 	_selector("Random events", EVENTS, _choices[3], func(i: int) -> void: _choices[3] = i)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_body.add_child(grid)
-	for b: Array in [["Start shift", "Enter", _start], ["High scores", "H", func() -> void: show_page("scores")],
-			["Campaign", "W", func() -> void: show_page("campaign")], ["Replays", "V", func() -> void: show_page("replays")],
-			["Settings", "S", func() -> void: show_page("settings")], ["Tutorial", "T", _tutorial],
-			["Quit", "Esc", func() -> void: quit_pressed.emit()]]:
-		var button := UiTheme.button("%s   %s" % [b[0], b[1]], b[2], 19, 196)
-		button.custom_minimum_size.y = 48
-		grid.add_child(button)
-	var best: Variant = scores.best() if scores else null
-	if best != null:
-		_centred("Best score: %.0f" % best, 20, UiTheme.TEXT_DIM)
-	else:
-		_centred("New here? Press T for the tutorial", 20, UiTheme.HIGHLIGHT)
+	_centred("Up/Down choose  |  Left/Right change  |  Enter start", 14, UiTheme.TEXT_DIM)
 
 
 func _scores_page() -> void:
@@ -220,7 +345,7 @@ func _centred(text: String, size: int, colour: Color, bold := false) -> Label:
 
 func _row_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.PANEL, 1.0, 8))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(NAVY, 0.9, 8))
 	_body.add_child(panel)
 	return panel
 
@@ -260,7 +385,9 @@ func _show_row(number: int) -> void:
 	var row: Dictionary = _rows[number]
 	row.label.text = str(row.values[row.index])
 	var focused := number == _focus
-	var style := UiTheme.panel_style(UiTheme.PANEL_LIGHT if focused else UiTheme.PANEL, 1.0, 8)
+	var style := UiTheme.panel_style(NAVY.lightened(0.14) if focused else NAVY, 0.92, 8)
+	style.border_color = Color(BLUE, 0.6)
+	style.set_border_width_all(1)
 	if focused:
 		style.border_color = UiTheme.ACCENT
 		style.set_border_width_all(2)

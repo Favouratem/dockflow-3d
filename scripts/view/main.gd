@@ -18,6 +18,7 @@ extends Node3D
 
 const PLAY_ZOOM := 58.0
 const MENU_ZOOM := 75.0
+const MENU_SHIFT := Vector2(190.0, 110.0)  ## UI pixels right and up the hall moves on the menu
 
 @onready var camera_rig: IsoCameraRig = $CameraRig
 @onready var terminal: TerminalView = $Terminal
@@ -126,11 +127,16 @@ func _ready() -> void:
 			direct.tutorial_step = int(value) - 1
 		elif arg == "--menu":
 			stay_on_menu = true
+		elif arg.begins_with("--page="):
+			stay_on_menu = true
+			direct.page = value
 	var screenshot := false
 	for arg in args:
 		screenshot = screenshot or arg.begins_with("--screenshot=")
 	if stay_on_menu or (direct.is_empty() and not screenshot):
 		_to_menu()
+		if direct.has("page"):
+			menu.show_page(direct.page)
 	elif direct.has("tutorial_step"):
 		_start_tutorial(menu.choices())
 		for i in direct.tutorial_step:
@@ -203,6 +209,9 @@ func _to_menu() -> void:
 	sim_view.start({"difficulty": "normal", "door": "greedy", "rule": "edd", "events": false, "demo": true})
 	camera_rig.focus(layout.center())
 	camera_rig.set_zoom(MENU_ZOOM)
+	# The hall in the open space right of the menu's logo column, above the setup card.
+	camera_rig.camera.h_offset = -MENU_ZOOM * MENU_SHIFT.x / 720.0
+	camera_rig.camera.v_offset = -MENU_ZOOM * MENU_SHIFT.y / 720.0
 	camera_rig.orbit_speed = 5.0
 	sounds.music("music_menu")
 
@@ -224,6 +233,8 @@ func _play(options: Dictionary) -> void:
 	menu.visible = false
 	results.visible = false
 	camera_rig.stop_orbit()
+	camera_rig.camera.h_offset = 0.0
+	camera_rig.camera.v_offset = 0.0
 	camera_rig.focus(layout.center())
 	camera_rig.set_zoom(PLAY_ZOOM)
 	sim_view.start(options)

@@ -23,7 +23,9 @@ godot --path . -- --difficulty=rush_hour --seed=2 --doors=manual --rule=fifo
 The first command opens the main menu over the live warehouse, with the camera slowly circling. The second starts
 a shift with those choices at once.
 
-**Main menu** (as the 2D game): Up/Down choose a row and Left/Right change it: difficulty (Easy, Normal,
+**Main menu**: the DockFlow logo (`assets/ui/logo.png`) and the menu buttons on the left, over the live town
+(a demo shift plays on, the camera circling), and on the right the shift setup (as the 2D game): Up/Down choose
+a row and Left/Right change it: difficulty (Easy, Normal,
 Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO, EDD, nearest, weighted) and
 random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, V the replays,
 S the settings (sound, volumes, start speed, player name), T the tutorial, Esc quits.
@@ -288,6 +290,7 @@ run test the same property instead, since the random numbers differ. `tests/suit
 
 ```
 godot --path . -- --menu --screenshot=C:/tmp/menu.png
+godot --path . -- --page=campaign --screenshot=C:/tmp/campaign.png
 godot --path . -- --tutorial=5 --wait=300 --zoom=40 --at=10,12 --turn=1 --screenshot=C:/tmp/step5.png
 godot --path . -- --weather=snow --fire=5 --brigade --wait=280 --zoom=40 --at=11,45 --screenshot=C:/tmp/spray.png
 godot --path . -- --zoom=300 --nohud --screenshot=C:/tmp/town.png
