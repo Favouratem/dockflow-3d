@@ -2,20 +2,24 @@ class_name IsoCameraRig
 extends Node3D
 ## Isometric camera: an orthographic Camera3D on a pivot that turns in 90 degree steps.
 ##   Q / E          rotate the view
-##   mouse wheel    zoom
+##   mouse wheel    zoom, from one forklift up to the whole 4 km map
 ##   W A S D        pan (relative to the view)
 ##   middle drag    pan
+##   Home           back to the terminal
 
-@export var pitch_degrees := -40.0  ## -35.264 is true isometric; a little steeper shows more floor. Try -45 to -60 for a steeper top-down look.
+@export var pitch_degrees := -40.0  ## -35.264 is true isometric; a little steeper shows more floor.
 @export var zoom := 46.0  ## Orthographic size: metres visible vertically.
 @export var min_zoom := 10.0
-@export var max_zoom := 140.0
-@export var distance := 160.0  ## Camera distance from the pivot (no effect on size in orthographic).
+@export var max_zoom := 3800.0  ## enough to see the whole 4 km map at once
+@export var zoom_step := 1.15
 @export var pan_speed := 24.0  ## Metres per second at zoom 34.
 @export var turn_speed := 8.0
+@export var sun: DirectionalLight3D  ## its shadow distance follows the zoom
+@export var bounds := Rect2()  ## pan limit in world X/Z (empty = no limit)
 
 @onready var camera: Camera3D = $Camera3D
 
+var home := Vector3.ZERO
 var _yaw := 45.0
 var _yaw_target := 45.0
 var _dragging := false
@@ -23,10 +27,14 @@ var _dragging := false
 
 func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.near = 0.1
-	camera.far = 600.0
 	camera.size = zoom
 	_place_camera()
+
+
+## Centre the view on a point; Home comes back here.
+func focus(point: Vector3) -> void:
+	home = point
+	position = point
 
 
 ## Turn the view by steps of 90 degrees at once (no animation).
@@ -36,15 +44,23 @@ func turn(steps: int) -> void:
 	_place_camera()
 
 
-## Centre the view on a point of the terminal.
-func focus(point: Vector3) -> void:
-	position = point
+func set_zoom(size: float) -> void:
+	zoom = clampf(size, min_zoom, max_zoom)
+	camera.size = zoom
+	_place_camera()
 
 
+## The camera backs away as it zooms out, so the whole map stays between near and far,
+## and the sun's shadows always reach the ground in view.
 func _place_camera() -> void:
+	var distance := camera.size * 1.5 + 150.0
 	rotation_degrees = Vector3(0.0, _yaw, 0.0)
 	camera.rotation_degrees = Vector3(pitch_degrees, 0.0, 0.0)
 	camera.position = Vector3(0.0, 0.0, distance).rotated(Vector3.RIGHT, deg_to_rad(pitch_degrees))
+	camera.near = 1.0
+	camera.far = distance + camera.size * 3.0 + 500.0
+	if sun:
+		sun.directional_shadow_max_distance = distance + camera.size * 1.2
 
 
 func _process(delta: float) -> void:
@@ -60,7 +76,7 @@ func _process(delta: float) -> void:
 		pan.x += 1.0
 	if pan != Vector2.ZERO:
 		_pan(pan.normalized() * pan_speed * (camera.size / 34.0) * delta)
-	camera.size = lerpf(camera.size, zoom, clampf(10.0 * delta, 0.0, 1.0))
+	camera.size = exp(lerpf(log(camera.size), log(zoom), clampf(10.0 * delta, 0.0, 1.0)))
 	_place_camera()
 
 
@@ -70,14 +86,17 @@ func _pan(amount: Vector2) -> void:
 	right.y = 0.0
 	forward.y = 0.0
 	position += right.normalized() * amount.x - forward.normalized() * amount.y
+	if bounds.has_area():
+		position.x = clampf(position.x, bounds.position.x, bounds.end.x)
+		position.z = clampf(position.z, bounds.position.y, bounds.end.y)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			zoom = clampf(zoom * 0.9, min_zoom, max_zoom)
+			zoom = clampf(zoom / zoom_step, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			zoom = clampf(zoom * 1.1, min_zoom, max_zoom)
+			zoom = clampf(zoom * zoom_step, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_MIDDLE:
 			_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging:
@@ -88,3 +107,5 @@ func _unhandled_input(event: InputEvent) -> void:
 			_yaw_target -= 90.0
 		elif event.keycode == KEY_E:
 			_yaw_target += 90.0
+		elif event.keycode == KEY_HOME:
+			position = home

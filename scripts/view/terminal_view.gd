@@ -22,7 +22,6 @@ const WALL_THICK := 0.6
 
 var layout: TerminalLayout
 var forklifts: Array[Node3D] = []
-var trucks: Array[Node3D] = []
 
 
 func build(terminal: TerminalLayout) -> void:
@@ -30,7 +29,6 @@ func build(terminal: TerminalLayout) -> void:
 	for child in get_children():
 		child.queue_free()
 	forklifts.clear()
-	trucks.clear()
 	_make_floor()
 	_make_walls()
 	for y in layout.height:
@@ -40,11 +38,8 @@ func build(terminal: TerminalLayout) -> void:
 				_make_pillar(cell)
 	for i in layout.inbound_doors.size():
 		_make_door(layout.inbound_doors[i], -1, INBOUND_BLUE, "DELIVERY\nENTRANCE %d" % (i + 1))
-		_make_truck(layout.inbound_doors[i], -1, "White" if i % 2 == 0 else "Gray")
 	for i in layout.outbound_doors.size():
-		var route: Dictionary = ROUTES[i % ROUTES.size()]
 		_make_door(layout.outbound_doors[i], 1, EXIT_RED, "EXIT\nENTRANCE %d" % (i + 1))
-		_make_truck(layout.outbound_doors[i], 1, route.truck)
 	for i in layout.staging_cells.size():
 		_make_staging(layout.staging_cells[i], i)
 	_make_charger(layout.charger_cell)
@@ -126,13 +121,10 @@ func _make_door(cell: Vector2i, side: int, sign_colour: Color, text: String) -> 
 		_box("Bollard", Vector3(0.3, 1.0, 0.3), at, LINE_YELLOW)
 
 
-## A truck backed up to the door, trailer end at the wall.
-func _make_truck(cell: Vector2i, side: int, colour: String) -> void:
-	var truck := Models.truck(colour)
-	truck.position = layout.cell_to_world(cell) + Vector3(0, 0, side * (TerminalLayout.CELL_SIZE / 2.0 + 0.6))
-	truck.rotation.y = 0.0 if side == 1 else PI
-	add_child(truck)
-	trucks.append(truck)
+## Where the back of a docked trailer stands: just outside the door, on the yard side.
+## side: -1 for an inbound door, 1 for an outbound door.
+static func dock_point(terminal: TerminalLayout, door: Vector2i, side: int) -> Vector3:
+	return terminal.cell_to_world(door) + Vector3(0, 0, side * (TerminalLayout.CELL_SIZE / 2.0 + 0.6))
 
 
 func _make_pillar(cell: Vector2i) -> void:

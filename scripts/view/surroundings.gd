@@ -1,8 +1,8 @@
 class_name Surroundings
 extends Node3D
-## Everything outside the terminal building, after the reference picture:
-## the truck yard, a road on each truck side, a staff car park and office,
-## fences, big direction signs and city blocks around the site.
+## The terminal site around the building, after the reference picture: the fenced truck yard,
+## a staff car park and office, trees and big direction signs.
+## The roads, city and land beyond the fence belong to WorldMap.
 ## Only scenery: nothing here takes part in the simulation.
 
 const GRASS := Color8(98, 150, 74)
@@ -10,10 +10,25 @@ const ASPHALT := Color8(58, 60, 64)
 const PAINT := Color8(235, 235, 225)
 const FENCE := Color8(30, 32, 36)
 const GLASS := Color8(70, 110, 140)
-const ROAD_WIDTH := 7.0
-const SIDEWALK := 3.0
+const YARD_DEPTH := 35.0  ## yard in front of each door wall: room for a truck to turn and reverse
+const YARD_SIDE := 16.0
+const GATE := 10.0  ## gate width; inbound gate at the west end of the north fence, outbound at the east end of the south fence
 
 var layout: TerminalLayout
+
+
+## The fenced site, in world X/Z.
+static func site_rect(terminal: TerminalLayout) -> Rect2:
+	var s := TerminalLayout.CELL_SIZE
+	return Rect2(-YARD_SIDE, -YARD_DEPTH, terminal.width * s + YARD_SIDE * 2.0, terminal.height * s + YARD_DEPTH * 2.0)
+
+
+## Centre of the gate in the north (-1) or south (1) fence.
+static func gate(terminal: TerminalLayout, side: int) -> Vector3:
+	var site := site_rect(terminal)
+	if side < 0:
+		return Vector3(site.position.x + GATE / 2.0, 0, site.position.y)
+	return Vector3(site.end.x - GATE / 2.0, 0, site.end.y)
 
 
 func build(terminal: TerminalLayout) -> void:
@@ -23,52 +38,16 @@ func build(terminal: TerminalLayout) -> void:
 	var s := TerminalLayout.CELL_SIZE
 	var w := layout.width * s
 	var h := layout.height * s
-	# Site: the yard reaches 20 m past each door wall, 16 m past each side wall.
-	var site := Rect2(-16.0, -20.0, w + 32.0, h + 40.0)
-	_box("Grass", Vector3(420, 0.2, 420), Vector3(w / 2.0, -0.3, h / 2.0), GRASS)
+	var site := site_rect(layout)
 	_box("Yard", Vector3(site.size.x, 0.2, site.size.y), Vector3(site.get_center().x, -0.11, site.get_center().y), ASPHALT)
-	var north := site.position.y
-	var south := site.end.y
-	_street(north - SIDEWALK, -1)
-	_street(south + SIDEWALK, 1)
 	_car_park(Rect2(site.position.x + 1.0, 4.0, 13.0, h - 8.0))
 	_office(Vector3(w + 3.0, 0, h - 10.0))
-	_fence(site, [Vector2(site.position.x, site.position.x + 10.0)], [Vector2(site.end.x - 10.0, site.end.x)])
+	_fence(site, [Vector2(site.position.x, site.position.x + GATE)], [Vector2(site.end.x - GATE, site.end.x)])
 	_trees(site)
-	_sign("INBOUND\nDELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x + 5.0, 0, north + 4.0))
-	_sign("OUTBOUND\nDISPATCH  →", Color8(190, 30, 36), Vector3(site.end.x - 5.0, 0, south - 4.0))
-	_city_row(north - SIDEWALK * 2.0 - ROAD_WIDTH, -1, w)
-	_city_row(south + SIDEWALK * 2.0 + ROAD_WIDTH, 1, w)
-
-
-## A road along X with a sidewalk on both sides. edge_z: where the road meets the site-side sidewalk.
-## side: -1 when the road lies north of the site (towards -Z), 1 when south.
-## Road-kit pieces span x..x+4 and z-depth..z from their origin, so each goes at its +Z edge.
-func _street(edge_z: float, side: int) -> void:
-	var road_far := edge_z + side * ROAD_WIDTH
-	for i in range(-24, 34):
-		var x := i * 4.0
-		var road_z := maxf(edge_z, road_far)
-		_piece("SM_Street_Road_Straight_4m_A", Vector3(x, 0.0, road_z))
-		_piece("SM_Street_Mark_Straight_4m_A", Vector3(x, 0.01, road_z))
-		_piece("SM_Street_Sidewalk_3m_4m_A", Vector3(x, 0.0, maxf(edge_z, edge_z - side * SIDEWALK)), side == 1)
-		_piece("SM_Street_Sidewalk_3m_4m_A", Vector3(x, 0.0, maxf(road_far, road_far + side * SIDEWALK)), side == -1)
-
-
-## Places a road-kit piece; flip turns it half round about its own middle (kerb on the other side).
-func _piece(file: String, at: Vector3, flip := false) -> void:
-	var piece := Models.road(file)
-	if flip:
-		var box := Models.bounds(piece)
-		var holder := Node3D.new()
-		holder.position = at + Vector3(box.get_center().x, 0, box.get_center().z)
-		holder.rotation.y = PI
-		piece.position = -Vector3(box.get_center().x, 0, box.get_center().z)
-		holder.add_child(piece)
-		add_child(holder)
-	else:
-		piece.position = at
-		add_child(piece)
+	_sign("INBOUND
+DELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x - 7.0, 0, site.position.y + 4.0))
+	_sign("OUTBOUND
+DISPATCH  →", Color8(190, 30, 36), Vector3(site.end.x + 7.0, 0, site.end.y - 4.0))
 
 
 func _car_park(area: Rect2) -> void:
@@ -128,22 +107,21 @@ func _fence(site: Rect2, north_gates: Array, south_gates: Array) -> void:
 			z = z2
 
 
+## Rows of trees on the grass strips either side of the site, outside the fence.
 func _trees(site: Rect2) -> void:
 	var groups := ["Block_4/Trees", "Block_1/Trees_2"]
-	var spots := [
-		Vector3(site.end.x - 4.0, 0, site.position.y + 12.0),
-		Vector3(site.end.x - 4.0, 0, site.position.y + 30.0),
-		Vector3(site.position.x + 4.0, 0, site.end.y - 8.0),
-		Vector3(site.end.x + 8.0, 0, site.get_center().y),
-		Vector3(site.position.x - 8.0, 0, site.get_center().y),
-	]
-	for i in spots.size():
-		var trees := Models.city(groups[i % groups.size()])
-		var size := Models.bounds(trees).size
-		if size.x > size.z:
-			trees.rotation.y = PI / 2.0  # rows of trees run along the fence
-		trees.position = spots[i]
-		add_child(trees)
+	var n := 0
+	for x in [site.position.x - 14.0, site.end.x + 14.0]:
+		var z := site.position.y + 14.0
+		while z < site.end.y - 10.0:
+			var trees := Models.city(groups[n % groups.size()])
+			var size := Models.bounds(trees).size
+			if size.x > size.z:
+				trees.rotation.y = PI / 2.0
+			trees.position = Vector3(x, 0, z)
+			add_child(trees)
+			z += 22.0
+			n += 1
 
 
 func _sign(text: String, colour: Color, at: Vector3) -> void:
@@ -161,20 +139,6 @@ func _sign(text: String, colour: Color, at: Vector3) -> void:
 	label.outline_size = 0
 	label.position = Vector3(0, 3.8, 0.09)
 	holder.add_child(label)
-
-
-## A row of city blocks beyond a road. edge_z: the outer edge of the far sidewalk.
-func _city_row(edge_z: float, side: int, site_width: float) -> void:
-	var blocks := ["Block_2", "Block_4", "Block_3", "Block_2", "Block_4"]
-	var x := site_width / 2.0 - 2.0 * 26.0
-	for name in blocks:
-		var block := Models.city(name)
-		var size := Models.bounds(block).size
-		block.position = Vector3(x, 0.0, edge_z + side * (size.z / 2.0 + 1.0))
-		if side == 1:
-			block.rotation.y = PI
-		add_child(block)
-		x += 26.0
 
 
 func _box(node_name: String, size: Vector3, at: Vector3, colour: Color, parent: Node3D = null) -> MeshInstance3D:

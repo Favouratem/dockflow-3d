@@ -14,8 +14,9 @@ godot --path .
 | Control | Action |
 |---|---|
 | Q / E | Rotate the view 90° |
-| Mouse wheel | Zoom |
+| Mouse wheel | Zoom, from one forklift out to the whole 4 km map |
 | W A S D, middle-drag | Pan |
+| Home | Back to the terminal |
 
 ## Folders
 
@@ -38,6 +39,15 @@ godot --path .
 
 - `scripts/sim/terminal_layout.gd` is the same grid as `TerminalLayout(4, 4, 24)` in the Python game. One cell is 2 m. Grid x is world X, and grid y is world Z.
 - `scripts/view/terminal_view.gd` builds each kind of object in its own `_make_*` function from the Fab models (see Assets).
+- `scripts/view/surroundings.gd` builds the fenced site: a 35 m yard in front of each door wall, gates, car park, office, signs.
+- `scripts/view/world_map.gd` generates the 4 km × 4 km world from a fixed seed: four highways framing the site and running to
+  the map edges, a 170 m street grid out to 1.3 km (other distribution centres within 600 m, city blocks beyond), and fields and
+  woods to the edge. Far away, city blocks are drawn as plain boxes.
+- `scripts/view/instancer.gd` draws repeated models in batches (MultiMesh per 800 m chunk), so the world runs at 60 fps.
+- `scripts/view/truck_traffic.gd` drives trucks from the map edge along the highway, through the gate, and reverses them into
+  their door, then back out to the edge. Inbound trucks use the north highway from the west, outbound the south highway to
+  the east. `travel_time(arrival_route(...))` tells the simulation when a truck must set off to arrive on time; until the
+  simulation is ported, a demo keeps trucks coming and going.
 - The simulation will be ported to `scripts/sim`. The 227 tests of the Python version are its specification.
 
 ## Assets

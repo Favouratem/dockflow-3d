@@ -1,9 +1,11 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/view/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/view/iso_camera.gd" id="2_cam"]
 [ext_resource type="Script" path="res://scripts/view/terminal_view.gd" id="3_view"]
 [ext_resource type="Script" path="res://scripts/view/surroundings.gd" id="4_env"]
+[ext_resource type="Script" path="res://scripts/view/world_map.gd" id="5_world"]
+[ext_resource type="Script" path="res://scripts/view/truck_traffic.gd" id="6_traffic"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
 sky_top_color = Color(0.38, 0.55, 0.78, 1)
@@ -48,3 +50,9 @@ script = ExtResource("3_view")
 
 [node name="Surroundings" type="Node3D" parent="."]
 script = ExtResource("4_env")
+
+[node name="World" type="Node3D" parent="."]
+script = ExtResource("5_world")
+
+[node name="Traffic" type="Node3D" parent="."]
+script = ExtResource("6_traffic")
