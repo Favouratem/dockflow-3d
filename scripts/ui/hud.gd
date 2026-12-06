@@ -7,6 +7,8 @@ extends Control
 ##    bar with the colours of its routes). Click a card, then a free IN door, to dock it;
 ##  - the dashboard on the right: the shift's KPIs, the grade now, credits, door control [A],
 ##    forklift rule [D], the routes, the controls and the last message;
+##  - the forklift fleet along the bottom (FleetPanel): each forklift's task, battery, operator and
+##    health, and the weather; K hides it;
 ##  - the tutorial panel and its pulsing highlights, the pause veil and the market.
 ## SimView fills it in with refresh().
 
@@ -15,6 +17,7 @@ signal next_pressed
 signal market_buy(index: int)
 signal market_closed
 signal resume_pressed
+signal forklift_clicked(index: int)
 
 const YARD_WIDTH := 236.0
 const DASH_WIDTH := 330.0
@@ -23,6 +26,8 @@ const CARD_H := 54.0
 const WAIT_WARNING_S := 15 * 60
 
 var view: SimView
+var show_fleet := true  ## K
+var _fleet: FleetPanel
 var selected_truck := -1
 var _clock: Label
 var _clock_bar: ProgressBar
@@ -71,6 +76,7 @@ func _ready() -> void:
 	_build_top()
 	_build_yard()
 	_build_dashboard()
+	_build_fleet()
 	_build_tutorial()
 	_build_overlays()
 	_build_fire_banner()
@@ -218,6 +224,19 @@ func _key_row(title: String, key: String) -> Label:
 
 func _dim(text: String) -> Label:
 	return UiTheme.label(text, 15, UiTheme.TEXT_DIM)
+
+
+func _build_fleet() -> void:
+	_fleet = FleetPanel.new()
+	add_child(_fleet)
+	_fleet.anchor_top = 1.0
+	_fleet.anchor_bottom = 1.0
+	_fleet.anchor_right = 1.0
+	_fleet.offset_left = 8 + YARD_WIDTH + 8
+	_fleet.offset_right = -(8 + DASH_WIDTH + 8)
+	_fleet.offset_bottom = -8
+	_fleet.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_fleet.forklift_clicked.connect(func(i: int) -> void: forklift_clicked.emit(i))
 
 
 func _build_tutorial() -> void:
@@ -429,6 +448,9 @@ func refresh() -> void:
 	if view.market_open:
 		_refresh_market()
 	_refresh_tutorial()
+	_fleet.visible = show_fleet and not _tutorial.visible
+	if _fleet.visible:
+		_fleet.refresh(view)
 
 
 ## Shows a centred panel, fitted to its contents when it appears.

@@ -99,6 +99,7 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 	hud = hud_panel
 	hud.view = self
 	hud.truck_clicked.connect(_on_truck_card)
+	hud.forklift_clicked.connect(_on_fleet_row)
 	hud.next_pressed.connect(func() -> void: if tutorial: tutorial.next_step())
 	hud.market_buy.connect(_buy)
 	hud.market_closed.connect(_close_market)
@@ -656,6 +657,8 @@ func _key(event: InputEventKey) -> bool:
 				speed = SPEEDS[(key - KEY_1) if key <= KEY_3 else (key - KEY_KP_1)]
 			KEY_J:
 				_jump_to_alert()
+			KEY_K:
+				hud.show_fleet = not hud.show_fleet
 			KEY_ESCAPE:
 				menu_requested.emit()
 			_:
@@ -686,6 +689,8 @@ func _key(event: InputEventKey) -> bool:
 				say("Select a forklift first, then B sends its driver on break")
 		KEY_J:
 			_jump_to_alert()
+		KEY_K:
+			hud.show_fleet = not hud.show_fleet
 		KEY_G:
 			if selected >= 0 and camera_rig:
 				camera_rig.follow_node(terminal.forklifts[selected])
@@ -763,6 +768,18 @@ func _on_truck_card(truck_id: int) -> void:
 	_ring.visible = false
 	selected_truck = truck_id
 	say("Truck %d selected: click a free IN door" % (truck_id + 1))
+	_after_input()
+
+
+## A forklift's name was clicked in the fleet panel: as clicking it in the hall (a replay follows it).
+func _on_fleet_row(index: int) -> void:
+	if sim == null or demo or market_open or paused or index >= sim.forklifts.size():
+		return
+	if not replay.is_empty():
+		if camera_rig:
+			camera_rig.follow_node(terminal.forklifts[index])
+		return
+	_click_forklift(index)
 	_after_input()
 
 
@@ -1069,7 +1086,7 @@ func help_lines() -> PackedStringArray:
 		lines.append("Click FIRE STATION %d%s cr" % [cfg.fire_call_cost, (" | HOSPITAL %d | POLICE %d" % [cfg.ambulance_cost, cfg.police_cost]) if cfg.emergencies else ""])
 	if cfg.special_cargo:
 		lines.append("Gold: priority +%d  |  blue: chilled, %d min" % [cfg.priority_bonus, cfg.cold_limit_s / 60])
-	lines.append(("B break  |  " if cfg.breaks_enabled else "") + "J last alert  |  G follow")
+	lines.append(("B break  |  " if cfg.breaks_enabled else "") + "J last alert  |  G follow  |  K fleet")
 	lines.append("View: arrows or right-drag, wheel zoom, Q / E turn")
 	return lines
 

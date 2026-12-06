@@ -163,6 +163,8 @@ func _ready() -> void:
 			sim.injure(sim.forklifts[0])
 		elif arg == "--ambulance":
 			sim.act("ambulance")
+		elif arg == "--break":
+			sim.act("break", [sim.forklifts.size() - 1])
 		elif arg == "--theft":
 			sim.credits = maxi(sim.credits, 200)
 			for i in 6:

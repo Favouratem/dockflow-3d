@@ -64,6 +64,7 @@ screen has a Replay button for the shift just played.
 | B | Send the selected forklift's driver on break now |
 | J | Slide the view to the last alert (fire, jam, breakdown, hurt driver, thieves) |
 | G | Follow the selected forklift (pan to stop) |
+| K | Hide or show the forklift fleet panel along the bottom: each forklift's task, battery, operator (break due, tired, on break) and health (healthy or injured), and the weather; click a name to select that forklift |
 | M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries, 4 yard floodlights (late shift only) |
 | R | Restart the shift |
 | Esc | Back to the menu |

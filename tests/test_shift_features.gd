@@ -231,3 +231,25 @@ func test_a_campaign_day_carries_credits_and_upgrades() -> void:
 	for f in sim.forklifts:
 		check(f.speed_pct == sim.speed_pct)
 	check(not sim.can_buy(Market.SPEED), "already owned")
+
+
+func test_the_fleet_panel_texts() -> void:
+	var sim := _sim({"breaks_enabled": true, "emergencies": true, "break_every_s": 100, "break_s": 50, "break_grace_s": 100000})
+	var f := sim.forklifts[0]
+	check(FleetPanel.task_text(sim, f)[0] == "Idle")
+	check(FleetPanel.health_text(sim, f)[0] == "Healthy")
+	check(FleetPanel.driver_text(sim, f)[0].begins_with("Break due in"))
+	sim.now = 100
+	check(FleetPanel.driver_text(sim, f)[0].begins_with("Tired"))
+	sim.send_on_break(f)
+	sim.step()
+	check(FleetPanel.task_text(sim, f)[0] == "Parked: driver on break", FleetPanel.task_text(sim, f)[0])
+	check(FleetPanel.driver_text(sim, f)[0].begins_with("On break"))
+	var hurt := sim.forklifts[1]
+	sim.injure(hurt)
+	check(FleetPanel.task_text(sim, hurt)[0] == "Stopped: driver hurt")
+	check(FleetPanel.health_text(sim, hurt)[0] == "Injured: call HOSPITAL")
+	check(FleetPanel.driver_text(sim, hurt)[0] == "Off: hurt")
+	sim.credits = 100
+	sim.call_ambulance()
+	check(FleetPanel.health_text(sim, hurt)[0].begins_with("Injured: ambulance"))
