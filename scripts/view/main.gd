@@ -1,10 +1,11 @@
 extends Node3D
-## Entry scene: builds the world, the site and the terminal, starts the trucks, aims the camera.
+## Entry scene: builds the world, the site and the terminal, starts the shift, aims the camera.
 ##
 ## Check runs: `-- --screenshot=C:/path/shot.png` saves one frame and quits. Options before it:
 ##   --turn=2       turn the view 180 degrees
 ##   --zoom=800     metres visible vertically
-##   --wait=60      let 60 seconds of truck traffic pass first (run fast)
+##   --wait=600     let 600 simulated seconds pass first (run fast), then pause
+##   --difficulty=easy, --seed=2, --doors=manual, --rule=fifo   the shift to play
 ##   --at=x,z       centre the view on a world point
 
 @onready var camera_rig: IsoCameraRig = $CameraRig
@@ -13,7 +14,7 @@ extends Node3D
 @onready var world: WorldMap = $World
 @onready var traffic: TruckTraffic = $Traffic
 @onready var city_traffic: CityTraffic = $CityTraffic
-@onready var fleet_view: FleetView = $Fleet
+@onready var sim_view: SimView = $Sim
 
 var layout := TerminalLayout.hall()
 
@@ -26,7 +27,7 @@ func _ready() -> void:
 	terminal.build(layout)
 	traffic.setup(layout, world)
 	city_traffic.setup(world)
-	fleet_view.setup(layout, terminal)
+	sim_view.setup(layout, terminal, traffic)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
 	camera_rig.bounds = world.bounds
@@ -50,13 +51,13 @@ func _screenshot(path: String, wait: float) -> void:
 	camera_rig.set_process_unhandled_input(false)  # the window is on screen: ignore stray mouse/keys
 	camera_rig.set_process(false)
 	if wait > 0.0:
-		traffic.time_scale = 10.0
+		var fast := maxf(60.0, wait / 60.0)  # the simulation (and its trucks) run fast: a minute at most
+		sim_view.speed_override = fast
 		city_traffic.time_scale = 10.0
-		fleet_view.time_scale = 10.0
-		await get_tree().create_timer(wait / 10.0).timeout
-		traffic.time_scale = 1.0
+		await get_tree().create_timer(wait / fast).timeout
+		sim_view.speed_override = 0.0
+		sim_view.paused = true  # a still frame of the moment
 		city_traffic.time_scale = 1.0
-		fleet_view.time_scale = 1.0
 	await get_tree().create_timer(2.0).timeout  # let shaders compile, so fps is a steady reading
 	for i in 30:
 		await get_tree().process_frame

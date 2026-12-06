@@ -7,7 +7,7 @@
 [ext_resource type="Script" path="res://scripts/view/world_map.gd" id="5_world"]
 [ext_resource type="Script" path="res://scripts/view/truck_traffic.gd" id="6_traffic"]
 [ext_resource type="Script" path="res://scripts/view/city_traffic.gd" id="7_cars"]
-[ext_resource type="Script" path="res://scripts/view/fleet_view.gd" id="8_fleet"]
+[ext_resource type="Script" path="res://scripts/view/sim_view.gd" id="8_sim"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
 sky_top_color = Color(0.32, 0.55, 0.86, 1)
@@ -67,5 +67,5 @@ script = ExtResource("6_traffic")
 [node name="CityTraffic" type="Node3D" parent="."]
 script = ExtResource("7_cars")
 
-[node name="Fleet" type="Node" parent="."]
-script = ExtResource("8_fleet")
+[node name="Sim" type="Node" parent="."]
+script = ExtResource("8_sim")

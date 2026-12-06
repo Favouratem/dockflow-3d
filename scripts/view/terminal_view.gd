@@ -60,8 +60,6 @@ func build(terminal: TerminalLayout) -> void:
 		_make_staging(layout.staging_cells[i], i)
 	_make_charger(layout.charger_cell)
 	_make_market(layout.market_cell)
-	for i in 4:
-		_make_forklift(layout.forklift_homes[i], i)
 	_inst.build(self)
 
 
@@ -235,20 +233,17 @@ func _make_station(cell: Vector2i) -> void:
 	_inst.add("worker", Transform3D(Basis.IDENTITY, at + Vector3(0.0, 0, 1.6)), 0.0, 900.0)
 
 
-## A staging slot: painted square, and a pallet of boxes on about two slots in three.
-func _make_staging(cell: Vector2i, index: int) -> void:
+## A staging slot: a painted square (SimView draws the pallets staged on it).
+func _make_staging(cell: Vector2i, _index: int) -> void:
 	var at := layout.cell_to_world(cell)
 	for edge in [Vector3(0, 0, -0.85), Vector3(0, 0, 0.85)]:
 		_inst.add_box("line", at + edge, Vector3(1.8, 0.03, 0.08), 0.0, 0.0, 900.0, false)
 	for edge in [Vector3(-0.85, 0, 0), Vector3(0.85, 0, 0)]:
 		_inst.add_box("line", at + edge, Vector3(0.08, 0.03, 1.8), 0.0, 0.0, 900.0, false)
-	if (index * 7) % 3 == 0:
-		return
-	_inst.add("pallet", Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.85), at))
-	_inst.add("box", Transform3D(Basis(Vector3.UP, (index % 4) * PI / 2.0).scaled(Vector3.ONE * 0.68), at + Vector3(0, 0.12, 0)))
 
 
-func _make_forklift(cell: Vector2i, number: int) -> void:
+## A forklift with its number tag and a hidden load (pallet and box) on the forks.
+func add_forklift(cell: Vector2i, number: int) -> Node3D:
 	var forklift := Models.forklift()
 	forklift.name = "Forklift%d" % (number + 1)
 	forklift.position = layout.cell_to_world(cell)
@@ -274,6 +269,7 @@ func _make_forklift(cell: Vector2i, number: int) -> void:
 	box.material_override = Models.material(Models.CARDBOARD)
 	box.position = Vector3(0, 0.78, 1.35)
 	load.add_child(box)
+	return forklift
 
 
 ## The forklift charging station (see ChargingStation), on layout.charger_area.

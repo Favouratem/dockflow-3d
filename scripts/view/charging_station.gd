@@ -5,7 +5,7 @@ extends Node3D
 ## units, live screens and cables, a queue in front, the CHARGING STATION RULES board, a
 ## CHARGING OVERVIEW monitor with every forklift's battery, hazard stripes, bollards, a fire
 ## extinguisher and plants. It stands on layout.charger_area with its open side facing +Z.
-## update(fleet) refreshes the screens; spot_position() tells FleetView where forklifts park.
+## update(sim) refreshes the screens; spot_position() tells SimView where forklifts park.
 
 const CHARCOAL := Color8(44, 46, 52)
 const YELLOW := Color8(246, 190, 28)
@@ -15,6 +15,7 @@ const SCREEN := Color8(18, 24, 30)
 const GREEN := Color8(80, 230, 110)
 const AMBER := Color8(250, 190, 40)
 const RED := Color8(240, 70, 60)
+const SLOTS := 2  ## charging points (ScenarioConfig.charger_slots)
 const HEIGHT := 4.5
 const BAY_SPACING := 3.5
 const ENERGY_CELL := "res://assets/fab/energy_cell/scene.gltf"
@@ -38,7 +39,7 @@ func build(layout: TerminalLayout) -> void:
 	_floor()
 	_structure()
 	_sign()
-	for bay in Fleet.CHARGER_SLOTS:
+	for bay in SLOTS:
 		_bay(bay)
 	_rules_board()
 	_overview_monitor()
@@ -46,17 +47,17 @@ func build(layout: TerminalLayout) -> void:
 	_safety()
 
 
-## Where a forklift stands at station spot n (see Fleet.station_spot): the charging points under
+## Where a forklift stands at station spot n (see Simulation.station_spot): the charging points under
 ## the canopy, forks to the back wall, then the queue in front.
 func spot_position(spot: int) -> Vector3:
-	if spot < Fleet.CHARGER_SLOTS:
+	if spot < SLOTS:
 		return _bay_centre(spot) + Vector3(0, 0, 0.6)
-	var place := spot - Fleet.CHARGER_SLOTS
+	var place := spot - SLOTS
 	return Vector3(area.position.x + 2.5 + place * 3.5, 0, area.end.y + 4.5)
 
 
 func spot_yaw(spot: int) -> float:
-	return PI if spot < Fleet.CHARGER_SLOTS else 0.0  # forks (+Z of the model) to the back wall
+	return PI if spot < SLOTS else 0.0  # forks (+Z of the model) to the back wall
 
 
 ## True if a floor point is on the station or just in front of it (clicks).
@@ -65,44 +66,44 @@ func contains(point: Vector3) -> bool:
 
 
 ## Refreshes the charger screens, cables, beacons and the overview monitor.
-func update(fleet: Fleet) -> void:
+func update(sim: Simulation) -> void:
 	var at_point: Array = []
-	at_point.resize(Fleet.CHARGER_SLOTS)
-	for f in fleet.forklifts:
-		var spot := fleet.station_spot(f)
-		if spot >= 0 and spot < Fleet.CHARGER_SLOTS:
+	at_point.resize(SLOTS)
+	for f in sim.forklifts:
+		var spot := sim.station_spot(f)
+		if spot >= 0 and spot < SLOTS:
 			at_point[spot] = f
-	for i in Fleet.CHARGER_SLOTS:
-		var f: Fleet.Forklift = at_point[i]
+	for i in SLOTS:
+		var f: Forklift = at_point[i]
 		var screen := _unit_screens[i]
 		if f == null:
 			screen.text = "FREE"
 			screen.modulate = Color(0.75, 0.8, 0.85)
 		else:
-			var pct := roundi(fleet.level(f) * 100.0)
+			var pct := roundi(sim.level(f) * 100.0)
 			screen.text = "F%d\n%s\n%d%%" % [f.id + 1, "Repairing..." if f.broken else "Charging...", pct]
 			screen.modulate = GREEN
 		_cables[i].visible = f != null
 		_beacons[i].visible = f != null
 	var lines := PackedStringArray()
-	for f in fleet.forklifts:
-		var pct := roundi(fleet.level(f) * 100.0)
+	for f in sim.forklifts:
+		var pct := roundi(sim.level(f) * 100.0)
 		var state := ""
 		match f.state:
-			Fleet.State.CHARGING:
-				state = "  charging" if fleet.is_charging(f) else "  queued"
-			Fleet.State.TO_CHARGER:
+			Forklift.State.CHARGING:
+				state = "  charging" if sim.is_charging(f) else "  queued"
+			Forklift.State.TO_CHARGER:
 				state = "  on its way"
-			Fleet.State.DOWN:
+			Forklift.State.DOWN:
 				state = "  BROKEN" if f.broken else "  FLAT"
 		lines.append("F%d  %3d%%%s" % [f.id + 1, pct, state])
 	_overview.text = "\n".join(lines)
 	for i in _bars.size():
 		var bar := _bars[i]
-		if i >= fleet.forklifts.size():
+		if i >= sim.forklifts.size():
 			bar.visible = false
 			continue
-		var level := fleet.level(fleet.forklifts[i])
+		var level := sim.level(sim.forklifts[i])
 		bar.scale.x = maxf(level, 0.02)
 		var mat: StandardMaterial3D = (bar.get_child(0) as MeshInstance3D).material_override
 		mat.albedo_color = GREEN if level > 0.5 else (AMBER if level > 0.2 else RED)
@@ -120,7 +121,7 @@ func _process(_delta: float) -> void:
 
 func _bay_centre(bay: int) -> Vector3:
 	var middle := area.get_center().x
-	return Vector3(middle + (bay - (Fleet.CHARGER_SLOTS - 1) / 2.0) * BAY_SPACING, 0, area.get_center().y)
+	return Vector3(middle + (bay - (SLOTS - 1) / 2.0) * BAY_SPACING, 0, area.get_center().y)
 
 
 func _floor() -> void:
@@ -147,7 +148,7 @@ func _structure() -> void:
 	_roof = _box(Vector3(mid_x, HEIGHT, area.get_center().y + 0.3), Vector3(area.size.x + 0.6, 0.35, area.size.y + 0.6), CHARCOAL)
 	_box(Vector3(mid_x, HEIGHT - 0.12, area.end.y + 0.62), Vector3(area.size.x + 0.6, 0.22, 0.08), YELLOW)
 	var post_xs: Array[float] = [area.position.x + 0.3, area.end.x - 0.3]
-	for i in Fleet.CHARGER_SLOTS - 1:
+	for i in SLOTS - 1:
 		post_xs.append((_bay_centre(i).x + _bay_centre(i + 1).x) / 2.0)
 	for x in post_xs:
 		var at := Vector3(x, 0, area.end.y - 0.3)
@@ -160,8 +161,8 @@ func _structure() -> void:
 	led.emission_enabled = true
 	led.emission = Color8(255, 246, 225)
 	led.emission_energy_multiplier = 2.5
-	for i in Fleet.CHARGER_SLOTS + 1:
-		var x := area.position.x + area.size.x * (i + 0.5) / (Fleet.CHARGER_SLOTS + 1)
+	for i in SLOTS + 1:
+		var x := area.position.x + area.size.x * (i + 0.5) / (SLOTS + 1)
 		_mesh(Vector3(x, HEIGHT - 0.12, area.get_center().y), Vector3(2.2, 0.08, 0.35), led)
 	var light := OmniLight3D.new()
 	light.light_color = Color8(255, 236, 210)
@@ -311,8 +312,8 @@ func _overview_monitor() -> void:
 
 ## The waiting line in front: a yellow box marked WAIT for forklifts beyond the charging points.
 func _queue_marking() -> void:
-	var first := spot_position(Fleet.CHARGER_SLOTS)
-	var last := spot_position(Fleet.CHARGER_SLOTS + 2)
+	var first := spot_position(SLOTS)
+	var last := spot_position(SLOTS + 2)
 	var c := (first + last) / 2.0
 	var width := last.x - first.x + 3.0
 	for dz in [-2.1, 2.1]:

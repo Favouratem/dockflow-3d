@@ -1,32 +1,29 @@
 class_name TruckTraffic
 extends Node3D
-## Trucks driving between the map edge and the dock doors.
+## The trucks of the simulation, driving between the map edge and the dock doors.
 ##
-## Inbound trucks come along the north highway from the west edge, enter the yard through the
-## north gate, swing out and reverse into their door. Outbound trucks do the same from the east
-## edge on the south highway. Leaving, a truck pulls out, turns and drives back the way it came.
+## Inbound trucks come along the north highway from the west edge and queue on it before the
+## north gate; outbound trucks come from the east edge along the south highway and queue before the
+## south gate. A truck the simulation docks enters the gate, swings out and reverses into its door,
+## once the truck leaving that door has pulled away. A leaving truck pulls out, turns and drives back
+## the way it came. SimView calls approach(), dock() and depart() as the simulation's events come in.
 ##
-## For the simulation: travel_time(arrival_route(...)) says how long before its arrival time a
-## truck must set off, so it reaches the door exactly when the simulation says it arrives.
-## Until the simulation is ported, `demo` keeps trucks coming and going on its own.
-
-signal docked(side: int, door: int)
-signal left_map(side: int, door: int)
+## A truck is known by a key SimView chooses (one per simulation truck). Times are simulated seconds:
+## time_scale is the simulation's speed, so trucks keep pace with the simulation.
 
 const HIGHWAY_SPEED := 22.0  ## m/s, about 80 km/h
 const ROAD_SPEED := 8.0
 const YARD_SPEED := 5.0
 const REVERSE_SPEED := 2.0
 const TURN_RATE := 5.0
+const QUEUE_GAP := 4.0  ## metres between queued trucks
 
-@export var demo := true
-@export var time_scale := 1.0
-
+var time_scale := 1.0
 var layout: TerminalLayout
 var world: WorldMap
-var _moving: Array[Dictionary] = []  ## {node, route, leg, pos, side, door, arriving}
-var _docked := {}  ## "side:door" -> truck node
-var _demo_timers := {}  ## "side:door" -> seconds until the next demo step
+## key -> {node, side, door, mode, route, leg}; mode is queue, dock, docked or leave.
+var _trucks := {}
+var _queues := {-1: [], 1: []}  ## side -> keys, front first
 var _rng := RandomNumberGenerator.new()
 
 
@@ -34,52 +31,92 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	layout = terminal
 	world = world_map
 	_rng.seed = 7
-	for side in [-1, 1]:
-		for door in _doors(side).size():
-			spawn_docked(side, door)
-			_demo_timers[_key(side, door)] = _rng.randf_range(8.0, 50.0)
 
 
-## A truck already standing at the door.
-func spawn_docked(side: int, door: int) -> Node3D:
-	var truck := Models.truck(_colour(side, door))
-	truck.position = _dock(side, door)
-	truck.rotation.y = _yaw(_out(side))
-	add_child(truck)
-	_docked[_key(side, door)] = truck
-	return truck
+## Removes every truck (a new shift).
+func clear() -> void:
+	for key: String in _trucks:
+		_trucks[key].node.queue_free()
+	_trucks.clear()
+	_queues = {-1: [], 1: []}
 
 
-## Sends a new truck from the map edge to the door. Returns the journey time in seconds.
-func send_arrival(side: int, door: int) -> float:
-	var route := arrival_route(side, door)
-	var truck := Models.truck(_colour(side, door))
-	truck.position = route[0].p
-	truck.rotation.y = _yaw(route[1].p - route[0].p)
-	add_child(truck)
-	_moving.append({"node": truck, "route": route, "leg": 1, "side": side, "door": door, "arriving": true})
-	return travel_time(route)
+## A truck already standing at a door.
+func spawn_docked(side: int, door: int, key: String, colour: String) -> void:
+	var node := _make(colour, _dock(side, door), _out(side))
+	_trucks[key] = {"node": node, "side": side, "door": door, "mode": "docked", "route": [], "leg": 0}
 
 
-## Sends the truck at the door away to the map edge.
-func send_departure(side: int, door: int) -> void:
-	var key := _key(side, door)
-	if not _docked.has(key):
+## A truck sets off from the map edge to the back of the queue before the gate.
+func approach(side: int, key: String, colour: String) -> void:
+	if _trucks.has(key):
 		return
-	var truck: Node3D = _docked[key]
-	_docked.erase(key)
-	_moving.append({"node": truck, "route": departure_route(side, door), "leg": 1, "side": side, "door": door, "arriving": false})
+	var start := _edge(side)
+	var node := _make(colour, start, _along(side))
+	_trucks[key] = {"node": node, "side": side, "door": -1, "mode": "queue", "route": [], "leg": 0}
+	_queues[side].append(key)
+	_retarget(side)
 
 
-func is_docked(side: int, door: int) -> bool:
-	return _docked.has(_key(side, door))
+## Seconds from the map edge to the back of the queue: send a truck this early to be on time.
+func approach_time(side: int) -> float:
+	var slot := _slot(side, _queues[side].size())
+	return _edge(side).distance_to(slot) / HIGHWAY_SPEED
 
 
-func travel_time(route: Array) -> float:
-	var t := 0.0
-	for i in range(1, route.size()):
-		t += route[i - 1].p.distance_to(route[i].p) / route[i].speed
-	return t
+## The simulation docked this truck: it drives in and reverses into the door. A truck that was
+## never sent (or already gone) is placed at the front of the queue first.
+func dock(side: int, key: String, door: int, colour: String) -> void:
+	if not _trucks.has(key):
+		_trucks[key] = {"node": _make(colour, _slot(side, 0), _along(side)), "side": side, "door": -1, "mode": "queue", "route": [], "leg": 0}
+	var trip: Dictionary = _trucks[key]
+	_queues[side].erase(key)
+	_retarget(side)
+	var route := arrival_route(side, door)
+	route[0] = _wp(trip.node.position, 0.0)
+	trip.route = route
+	trip.leg = 1
+	trip.door = door
+	trip.mode = "dock"
+
+
+## The truck at (or on its way to) the door pulls out and leaves the map.
+func depart(side: int, door: int) -> void:
+	for key: String in _trucks:
+		var trip: Dictionary = _trucks[key]
+		if trip.side == side and trip.door == door and (trip.mode == "docked" or trip.mode == "dock"):
+			trip.node.position = _dock(side, door)  # one still reversing in has arrived
+			trip.node.rotation.y = _yaw(_out(side))
+			trip.route = departure_route(side, door)
+			trip.leg = 1
+			trip.mode = "leave"
+			return
+
+
+## The waiting truck under a screen point, or "": for manual docking.
+func pick_queued(side: int, screen: Vector2, camera: Camera3D, radius_px := 40.0) -> String:
+	var best := ""
+	var best_d := radius_px
+	for key: String in _queues[side]:
+		var node: Node3D = _trucks[key].node
+		var forward := Vector3(sin(node.rotation.y), 0, cos(node.rotation.y))
+		for along in [3.0, 9.0, 15.0]:  # along the trailer and cab
+			var p: Vector3 = node.position + forward * along + Vector3(0, 2.0, 0)
+			if camera.is_position_behind(p):
+				continue
+			var d := camera.unproject_position(p).distance_to(screen)
+			if d < best_d:
+				best_d = d
+				best = key
+	return best
+
+
+func truck_node(key: String) -> Node3D:
+	return _trucks[key].node if _trucks.has(key) else null
+
+
+func queued(side: int) -> Array:
+	return _queues[side]
 
 
 ## Waypoints for the back of the trailer: [{p, speed, reverse}], the first is the start.
@@ -87,12 +124,9 @@ func arrival_route(side: int, door: int) -> Array:
 	var g := Surroundings.gate(layout, side)
 	var out := _out(side)
 	var along := _along(side)
-	var highway := world.north_z if side < 0 else world.south_z
-	var lane := world.lane_z(highway, along.x > 0)
-	var edge := world.bounds.position.x if along.x > 0 else world.bounds.end.x
 	return [
-		_wp(Vector3(edge, 0, lane), 0.0),
-		_wp(Vector3(g.x - along.x * 9.0, 0, lane), HIGHWAY_SPEED),
+		_wp(_edge(side), 0.0),
+		_wp(_gate_approach(side), ROAD_SPEED),
 		_wp(g + out * 1.0, ROAD_SPEED),
 		_wp(g - out * 6.0 + along * 1.0, ROAD_SPEED),
 		_wp(Vector3(g.x + along.x * 6.0, 0, _dock(side, door).z + out.z * 19.5), YARD_SPEED),
@@ -125,18 +159,21 @@ func departure_route(side: int, door: int) -> Array:
 
 func _process(delta: float) -> void:
 	var dt := delta * time_scale
-	for i in range(_moving.size() - 1, -1, -1):
-		if _drive(_moving[i], dt):
-			var trip: Dictionary = _moving[i]
-			_moving.remove_at(i)
-			if trip.arriving:
-				_docked[_key(trip.side, trip.door)] = trip.node
-				docked.emit(trip.side, trip.door)
-			else:
-				trip.node.queue_free()
-				left_map.emit(trip.side, trip.door)
-	if demo:
-		_run_demo(dt)
+	if dt <= 0.0:
+		return
+	for key: String in _trucks.keys():
+		var trip: Dictionary = _trucks[key]
+		match trip.mode:
+			"queue":
+				_drive(trip, dt)
+			"dock":
+				if _door_clear(trip.side, trip.door, key) and _drive(trip, dt):
+					trip.mode = "docked"
+					trip.node.rotation.y = _yaw(_out(trip.side))
+			"leave":
+				if _drive(trip, dt):
+					trip.node.queue_free()
+					_trucks.erase(key)
 
 
 ## Moves a truck along its route; true when it has reached the end.
@@ -151,7 +188,8 @@ func _drive(trip: Dictionary, dt: float) -> bool:
 		var heading: Vector3 = target.p - route[trip.leg - 1].p
 		if target.reverse:
 			heading = -heading
-		node.rotation.y = lerp_angle(node.rotation.y, _yaw(heading), clampf(TURN_RATE * dt, 0.0, 1.0))
+		if heading.length_squared() > 0.01:
+			node.rotation.y = lerp_angle(node.rotation.y, _yaw(heading), clampf(TURN_RATE * dt, 0.0, 1.0))
 		if step >= to_go:
 			node.position = target.p
 			budget -= to_go / target.speed
@@ -159,45 +197,63 @@ func _drive(trip: Dictionary, dt: float) -> bool:
 		else:
 			node.position = node.position.move_toward(target.p, step)
 			budget = 0.0
-	if trip.leg >= route.size():
-		if trip.arriving:
-			node.rotation.y = _yaw(_out(trip.side))
-		return true
-	return false
+	return trip.leg >= route.size()
 
 
-## Demo only: each door's truck waits a while, leaves, and a new one comes in from the edge.
-func _run_demo(dt: float) -> void:
-	for key: String in _demo_timers.keys():
-		_demo_timers[key] -= dt
-		if _demo_timers[key] > 0.0:
-			continue
-		var parts := key.split(":")
-		var side := int(parts[0])
-		var door := int(parts[1])
-		if is_docked(side, door):
-			send_departure(side, door)
-			_demo_timers[key] = _rng.randf_range(10.0, 30.0)  # gap before the next truck sets off
-		elif not _is_arriving(side, door):
-			var journey := send_arrival(side, door)
-			_demo_timers[key] = journey + _rng.randf_range(25.0, 70.0)  # drive in, then stay docked
-		else:
-			_demo_timers[key] = 5.0
+## No other truck is still pulling out of the door, so a new one can reverse in.
+func _door_clear(side: int, door: int, key: String) -> bool:
+	for other: String in _trucks:
+		var trip: Dictionary = _trucks[other]
+		if other != key and trip.side == side and trip.door == door and trip.mode == "leave" and trip.leg < 4:
+			return false
+	return true
 
 
-func _is_arriving(side: int, door: int) -> bool:
-	for trip in _moving:
-		if trip.side == side and trip.door == door and trip.arriving:
-			return true
-	return false
+## Sends every queued truck to its place: the front of the queue just before the gate.
+func _retarget(side: int) -> void:
+	var keys: Array = _queues[side]
+	for i in keys.size():
+		var trip: Dictionary = _trucks[keys[i]]
+		var slot := _slot(side, i)
+		var speed := HIGHWAY_SPEED if trip.node.position.distance_to(slot) > 80.0 else ROAD_SPEED
+		trip.route = [_wp(trip.node.position, 0.0), _wp(slot, speed)]
+		trip.leg = 1
 
 
-func _doors(side: int) -> Array[Vector2i]:
-	return layout.inbound_doors if side < 0 else layout.outbound_doors
+## Where the back of the trailer of the n-th queued truck stands, on the highway before the gate.
+func _slot(side: int, n: int) -> Vector3:
+	return _gate_approach(side) - _along(side) * (Models.TRUCK_LENGTH + QUEUE_GAP) * (n + 1)
+
+
+## On the highway, just before the turn into the gate.
+func _gate_approach(side: int) -> Vector3:
+	var g := Surroundings.gate(layout, side)
+	var along := _along(side)
+	return Vector3(g.x - along.x * 9.0, 0, _lane(side))
+
+
+func _edge(side: int) -> Vector3:
+	var along := _along(side)
+	return Vector3(world.bounds.position.x if along.x > 0 else world.bounds.end.x, 0, _lane(side))
+
+
+## The lane trucks arrive in: eastbound on the north highway, westbound on the south one.
+func _lane(side: int) -> float:
+	var highway := world.north_z if side < 0 else world.south_z
+	return world.lane_z(highway, _along(side).x > 0)
+
+
+func _make(colour: String, at: Vector3, heading: Vector3) -> Node3D:
+	var truck := Models.truck(colour)
+	truck.position = at
+	truck.rotation.y = _yaw(heading)
+	add_child(truck)
+	return truck
 
 
 func _dock(side: int, door: int) -> Vector3:
-	return TerminalView.dock_point(layout, _doors(side)[door], side)
+	var doors := layout.inbound_doors if side < 0 else layout.outbound_doors
+	return TerminalView.dock_point(layout, doors[door], side)
 
 
 ## Points from the dock: `along` in the direction trucks drive past the doors, `out` away from the wall.
@@ -214,12 +270,6 @@ func _along(side: int) -> Vector3:
 	return Vector3(1, 0, 0) if side < 0 else Vector3(-1, 0, 0)
 
 
-func _colour(side: int, door: int) -> String:
-	if side < 0:
-		return "White" if _rng.randf() < 0.6 else "Gray"
-	return TerminalView.ROUTES[door % TerminalView.ROUTES.size()].truck
-
-
 ## The model's cab points to +Z, so this is the yaw that points it along heading.
 func _yaw(heading: Vector3) -> float:
 	return atan2(heading.x, heading.z)
@@ -229,5 +279,6 @@ func _wp(p: Vector3, speed: float, reverse := false) -> Dictionary:
 	return {"p": p, "speed": speed, "reverse": reverse}
 
 
-func _key(side: int, door: int) -> String:
-	return "%d:%d" % [side, door]
+## A colour for an inbound truck: white or grey trailers.
+func inbound_colour() -> String:
+	return "White" if _rng.randf() < 0.6 else "Gray"
