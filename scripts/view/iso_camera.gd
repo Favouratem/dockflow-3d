@@ -6,11 +6,11 @@ extends Node3D
 ##   W A S D        pan (relative to the view)
 ##   middle drag    pan
 
-@export var pitch_degrees := -35.264  ## True isometric. Try -45 to -60 for a steeper top-down look.
-@export var zoom := 34.0  ## Orthographic size: metres visible vertically.
+@export var pitch_degrees := -40.0  ## -35.264 is true isometric; a little steeper shows more floor. Try -45 to -60 for a steeper top-down look.
+@export var zoom := 46.0  ## Orthographic size: metres visible vertically.
 @export var min_zoom := 10.0
-@export var max_zoom := 70.0
-@export var distance := 80.0  ## Camera distance from the pivot (no effect on size in orthographic).
+@export var max_zoom := 140.0
+@export var distance := 160.0  ## Camera distance from the pivot (no effect on size in orthographic).
 @export var pan_speed := 24.0  ## Metres per second at zoom 34.
 @export var turn_speed := 8.0
 
@@ -24,8 +24,15 @@ var _dragging := false
 func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 0.1
-	camera.far = 400.0
+	camera.far = 600.0
 	camera.size = zoom
+	_place_camera()
+
+
+## Turn the view by steps of 90 degrees at once (no animation).
+func turn(steps: int) -> void:
+	_yaw_target += steps * 90.0
+	_yaw = _yaw_target
 	_place_camera()
 
 
