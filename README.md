@@ -14,7 +14,7 @@ godot --path .
 | Control | Action |
 |---|---|
 | Q / E | Rotate the view 90° |
-| Mouse wheel | Zoom, from one forklift out to the whole 4 km map |
+| Mouse wheel | Zoom, from one forklift out to the whole 1 km city |
 | W A S D, middle-drag | Pan |
 | Home | Back to the terminal |
 
@@ -37,38 +37,48 @@ godot --path .
 
 ## How it is built
 
-- `scripts/sim/terminal_layout.gd` is the same grid as `TerminalLayout(4, 4, 24)` in the Python game. One cell is 2 m. Grid x is world X, and grid y is world Z.
+- `scripts/sim/terminal_layout.gd`: `TerminalLayout.hall()` is the 3D game's floor, a 300 m x 220 m hall that is all
+  playable. One cell is 2 m; grid x is world X and grid y is world Z. Four delivery doors are on the north long wall and
+  four exit doors on the south long wall. Inside are goods receiving, quality control, two storage blocks of racking,
+  sorting with conveyors and staging, packing, and goods dispatch. `TerminalLayout.new()` is still the 2D game's layout,
+  for checking the simulation port.
 - `scripts/view/terminal_view.gd` builds each kind of object in its own `_make_*` function from the Fab models (see Assets).
-- `scripts/view/surroundings.gd` builds the fenced site: a 35 m yard in front of each door wall, gates, car park, office, signs.
-- `scripts/view/world_map.gd` generates the 4 km × 4 km world from a fixed seed: four highways framing the site and running to
-  the map edges, a 170 m street grid out to 1.3 km (other distribution centres within 600 m, city blocks beyond), and fields and
-  woods to the edge. Far away, city blocks are drawn as plain boxes.
-- `scripts/view/instancer.gd` draws repeated models in batches (MultiMesh per 800 m chunk), so the world runs at 60 fps.
-- `scripts/view/truck_traffic.gd` drives trucks from the map edge along the highway, through the gate, and reverses them into
-  their door, then back out to the edge. Inbound trucks use the north highway from the west, outbound the south highway to
-  the east. `travel_time(arrival_route(...))` tells the simulation when a truck must set off to arrive on time; until the
-  simulation is ported, a demo keeps trucks coming and going.
+- `scripts/view/surroundings.gd` builds the fenced site: a 40 m truck yard in front of each door wall, gates, car parks,
+  office, signs.
+- `scripts/view/world_map.gd` builds the 1 km x 1 km city around the site: 22 m main roads framing it, 10 m streets every
+  125 m with zebra crossings, sidewalks, lamps and two roundabouts, and a lake in the north-west corner.
+- `scripts/view/landmarks.gd` fills the blocks: the 100 m BIZCORP tower, mega mall, hospital, fire station, police,
+  school with sports courts, apartments, suburban houses, parks with fountains, a playground, and on the lake an arched
+  bridge, lighthouse island, yachts and a pier. Each is its own function of simple shapes, so a model can replace it later.
+- `scripts/view/instancer.gd` draws repeated models in batches (MultiMesh per chunk), so the city runs at 60 fps.
+- `scripts/view/truck_traffic.gd` drives 18 m semi trucks from the map edge along the main road, through the gate, and
+  reverses them into their door, then back out to the edge. Inbound trucks use the north main road from the west,
+  outbound the south main road to the east. `travel_time(arrival_route(...))` tells the simulation when a truck must set
+  off to arrive on time; until the simulation is ported, a demo keeps trucks coming and going.
+- `scripts/view/city_traffic.gd` drives light traffic, cars and buses, round the streets as scenery.
 - The simulation will be ported to `scripts/sim`. The 227 tests of the Python version are its specification.
 
 ## Assets
 
-The scene uses four Fab packs, kept in `assets/fab/` and stored with Git LFS:
+The scene uses seven Fab packs, kept in `assets/fab/` and stored with Git LFS:
 
 | Pack | Folder | Used for |
 |---|---|---|
 | Warehouse assets bundle (low poly) | `assets/fab/warehouse` | walls, garage doors, pillars, forklifts, pallets, boxes |
 | Simpoly Trucks Pack | `assets/fab/trucks` | semi trucks with trailers at the doors |
 | Free Modular Roads Starter | `assets/fab/roads` | the roads and sidewalks |
-| Cartoon Lowpoly Small City Free Pack | `assets/fab/city` | city blocks, trees, parked cars (scaled 3x) |
+| Cartoon Lowpoly Small City Free Pack | `assets/fab/city` | houses, trees, cars (scaled 3x) |
+| City Props Collection vol. 1 | `assets/fab/props` | street lights, benches, bins, hydrants, post boxes |
+| Water fountain (tiered) | `assets/fab/fountain` | fountains in the parks and roundabouts |
+| Rain drops circles | `assets/fab/rain` | kept for the weather, later |
 
 They are under the Fab Standard License: use in the game is allowed, but the raw files may not be
 redistributed, so keep this repository private. `tools/copy_fab_assets.ps1` copies the packs again
 from the Epic Games Launcher's Fab library. The warehouse pack was downloaded without its textures,
 so `scripts/view/models.gd` gives its meshes flat colours.
 
-`scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the building, doors, trucks,
-staging slots, charger, market and forklifts; `surroundings.gd` builds the yard, roads, car park,
-office, fences, signs and city. `tools/dump_models.gd` lists a model's parts and sizes:
+`scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the hall; `surroundings.gd` the
+site; `world_map.gd` and `landmarks.gd` the city. `tools/dump_models.gd` lists a model's parts and sizes:
 
 ```
 godot --headless --path . --script res://tools/dump_models.gd -- res://assets/fab/warehouse

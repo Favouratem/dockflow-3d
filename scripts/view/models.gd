@@ -9,6 +9,10 @@ const TRUCKS := "res://assets/fab/trucks/scene.gltf"
 const ROADS := "res://assets/fab/roads/"
 const CITY := "res://assets/fab/city/source/Small City_Free_Pack.fbx"
 const CITY_SCALE := 3.0  # the city pack is modelled at about 1:3
+const TRUCK_LENGTH := 18.0  ## a real tractor and trailer; the pack's trucks are 11.45 m
+const PROPS := "res://assets/fab/props/CityPropsCollection.fbx"
+const FOUNTAIN := "res://assets/fab/fountain/fountain.gltf"
+const RAIN := "res://assets/fab/rain/scene.gltf"  ## for the weather, later
 
 ## The warehouse pack came without its textures, so its meshes get flat colours.
 const CONCRETE := Color8(196, 192, 184)
@@ -21,6 +25,7 @@ const WOOD := Color8(168, 124, 78)
 static var _scenes := {}
 static var _trucks: Node = null
 static var _city: Node = null
+static var _props: Node3D = null
 static var _materials := {}
 
 
@@ -72,6 +77,7 @@ static func truck(colour: String) -> Node3D:
 	var length := bounds(outer).size.z
 	for child in outer.get_children():
 		child.position.z += length / 2.0
+	outer.scale = Vector3.ONE * (TRUCK_LENGTH / length)
 	return outer
 
 
@@ -95,6 +101,34 @@ static func city(node_path: String) -> Node3D:
 	holder.scale = Vector3.ONE * CITY_SCALE
 	var outer := Node3D.new()
 	outer.add_child(holder)
+	return pivot(outer)
+
+
+## A street prop from the City Props Collection: Light, BusStop, ParkBenchLong, Bench,
+## TrashCanLarge, FireHydrant, PostBox, Dumpster, Utility, ParkingMeter ... (real scale).
+static func prop(prop_name: String) -> Node3D:
+	if _props == null:
+		_props = scene(PROPS)
+	var source: Node3D = _props.get_node_or_null(prop_name)
+	if source == null:
+		push_warning("props pack has no " + prop_name)
+		return Node3D.new()
+	var copy: Node3D = source.duplicate()
+	var holder := Node3D.new()
+	holder.add_child(copy)
+	holder.basis = _props.basis
+	var outer := Node3D.new()
+	outer.add_child(holder)
+	return pivot(outer)
+
+
+## The tiered fountain, scaled to `width` metres across.
+static func fountain(width: float) -> Node3D:
+	var model := scene(FOUNTAIN)
+	var size := bounds(model).size
+	model.scale = Vector3.ONE * (width / maxf(size.x, size.z))
+	var outer := Node3D.new()
+	outer.add_child(model)
 	return pivot(outer)
 
 

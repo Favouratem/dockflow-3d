@@ -10,8 +10,9 @@ const ASPHALT := Color8(58, 60, 64)
 const PAINT := Color8(235, 235, 225)
 const FENCE := Color8(30, 32, 36)
 const GLASS := Color8(70, 110, 140)
-const YARD_DEPTH := 35.0  ## yard in front of each door wall: room for a truck to turn and reverse
-const YARD_SIDE := 16.0
+const YARD_DEPTH := 40.0  ## yard in front of each door wall: room for a truck to turn and reverse
+const YARD_SIDE := 30.0
+const VERGE := 14.0  ## green strip with trees between the fence and the sidewalk
 const GATE := 10.0  ## gate width; inbound gate at the west end of the north fence, outbound at the east end of the south fence
 
 var layout: TerminalLayout
@@ -40,14 +41,13 @@ func build(terminal: TerminalLayout) -> void:
 	var h := layout.height * s
 	var site := site_rect(layout)
 	_box("Yard", Vector3(site.size.x, 0.2, site.size.y), Vector3(site.get_center().x, -0.11, site.get_center().y), ASPHALT)
-	_car_park(Rect2(site.position.x + 1.0, 4.0, 13.0, h - 8.0))
-	_office(Vector3(w + 3.0, 0, h - 10.0))
+	_car_park(Rect2(site.position.x + 2.0, 10.0, 13.0, h - 20.0))
+	_car_park(Rect2(site.position.x + 15.0, 10.0, 13.0, h - 20.0))
+	_office(Vector3(w + 4.0, 0, h / 2.0))
 	_fence(site, [Vector2(site.position.x, site.position.x + GATE)], [Vector2(site.end.x - GATE, site.end.x)])
 	_trees(site)
-	_sign("INBOUND
-DELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x - 7.0, 0, site.position.y + 4.0))
-	_sign("OUTBOUND
-DISPATCH  →", Color8(190, 30, 36), Vector3(site.end.x + 7.0, 0, site.end.y - 4.0))
+	_sign("INBOUND\nDELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x + 30.0, 0, site.position.y - VERGE / 2.0))
+	_sign("OUTBOUND\nDISPATCH  →", Color8(190, 30, 36), Vector3(site.end.x - 30.0, 0, site.end.y + VERGE / 2.0))
 
 
 func _car_park(area: Rect2) -> void:
@@ -67,16 +67,18 @@ func _car_park(area: Rect2) -> void:
 		add_child(car)
 
 
+## The front office on the east side: glass entrance and the WAREHOUSE sign.
 func _office(at: Vector3) -> void:
-	_box("Office", Vector3(9.0, 5.0, 12.0), at + Vector3(4.5, 2.5, 0), Color8(110, 114, 122))
-	_box("OfficeGlass", Vector3(0.1, 3.0, 8.0), at + Vector3(9.05, 2.0, 0), GLASS)
-	_box("OfficeRoofTrim", Vector3(9.4, 0.4, 12.4), at + Vector3(4.5, 5.2, 0), Color8(70, 72, 78))
+	_box("Office", Vector3(20.0, 9.0, 40.0), at + Vector3(10.0, 4.5, 0), Color8(96, 100, 110))
+	_box("OfficeGlass", Vector3(0.2, 6.0, 26.0), at + Vector3(20.05, 3.5, 0), GLASS)
+	_box("OfficeRoofTrim", Vector3(20.6, 0.6, 40.6), at + Vector3(10.0, 9.3, 0), Color8(60, 62, 70))
+	_box("Canopy", Vector3(4.0, 0.3, 14.0), at + Vector3(22.0, 4.2, 0), Color8(60, 62, 70))
 	var label := Label3D.new()
 	label.text = "WAREHOUSE"
-	label.font_size = 96
-	label.pixel_size = 0.012
+	label.font_size = 160
+	label.pixel_size = 0.02
 	label.outline_size = 0
-	label.position = at + Vector3(9.15, 4.2, 0)
+	label.position = at + Vector3(20.2, 7.6, 0)
 	label.rotation.y = PI / 2.0
 	add_child(label)
 
@@ -111,8 +113,8 @@ func _fence(site: Rect2, north_gates: Array, south_gates: Array) -> void:
 func _trees(site: Rect2) -> void:
 	var groups := ["Block_4/Trees", "Block_1/Trees_2"]
 	var n := 0
-	for x in [site.position.x - 14.0, site.end.x + 14.0]:
-		var z := site.position.y + 14.0
+	for x in [site.position.x - VERGE / 2.0, site.end.x + VERGE / 2.0]:
+		var z := site.position.y + 10.0
 		while z < site.end.y - 10.0:
 			var trees := Models.city(groups[n % groups.size()])
 			var size := Models.bounds(trees).size
@@ -121,6 +123,18 @@ func _trees(site: Rect2) -> void:
 			trees.position = Vector3(x, 0, z)
 			add_child(trees)
 			z += 22.0
+			n += 1
+	# Along the north and south verges, clear of the gates and signs.
+	for z in [site.position.y - VERGE / 2.0, site.end.y + VERGE / 2.0]:
+		var x := site.position.x + 50.0
+		while x < site.end.x - 50.0:
+			var trees := Models.city(groups[n % groups.size()])
+			var size := Models.bounds(trees).size
+			if size.z > size.x:
+				trees.rotation.y = PI / 2.0
+			trees.position = Vector3(x, 0, z)
+			add_child(trees)
+			x += 26.0
 			n += 1
 
 

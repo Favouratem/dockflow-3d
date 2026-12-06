@@ -2,15 +2,15 @@ class_name IsoCameraRig
 extends Node3D
 ## Isometric camera: an orthographic Camera3D on a pivot that turns in 90 degree steps.
 ##   Q / E          rotate the view
-##   mouse wheel    zoom, from one forklift up to the whole 4 km map
+##   mouse wheel    zoom, from one forklift up to the whole 1 km city
 ##   W A S D        pan (relative to the view)
 ##   middle drag    pan
 ##   Home           back to the terminal
 
 @export var pitch_degrees := -40.0  ## -35.264 is true isometric; a little steeper shows more floor.
-@export var zoom := 46.0  ## Orthographic size: metres visible vertically.
+@export var zoom := 280.0  ## Orthographic size: metres visible vertically.
 @export var min_zoom := 10.0
-@export var max_zoom := 3800.0  ## enough to see the whole 4 km map at once
+@export var max_zoom := 1300.0  ## enough to see the whole 1 km city at once
 @export var zoom_step := 1.15
 @export var pan_speed := 24.0  ## Metres per second at zoom 34.
 @export var turn_speed := 8.0

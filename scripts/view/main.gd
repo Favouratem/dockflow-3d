@@ -12,8 +12,9 @@ extends Node3D
 @onready var surroundings: Surroundings = $Surroundings
 @onready var world: WorldMap = $World
 @onready var traffic: TruckTraffic = $Traffic
+@onready var city_traffic: CityTraffic = $CityTraffic
 
-var layout := TerminalLayout.new()
+var layout := TerminalLayout.hall()
 
 
 func _ready() -> void:
@@ -23,6 +24,7 @@ func _ready() -> void:
 	surroundings.build(layout)
 	terminal.build(layout)
 	traffic.setup(layout, world)
+	city_traffic.setup(world)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
 	camera_rig.bounds = world.bounds
@@ -47,8 +49,11 @@ func _screenshot(path: String, wait: float) -> void:
 	camera_rig.set_process(false)
 	if wait > 0.0:
 		traffic.time_scale = 10.0
+		city_traffic.time_scale = 10.0
 		await get_tree().create_timer(wait / 10.0).timeout
 		traffic.time_scale = 1.0
+		city_traffic.time_scale = 1.0
+	await get_tree().create_timer(2.0).timeout  # let shaders compile, so fps is a steady reading
 	for i in 30:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/view/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/view/iso_camera.gd" id="2_cam"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/view/surroundings.gd" id="4_env"]
 [ext_resource type="Script" path="res://scripts/view/world_map.gd" id="5_world"]
 [ext_resource type="Script" path="res://scripts/view/truck_traffic.gd" id="6_traffic"]
+[ext_resource type="Script" path="res://scripts/view/city_traffic.gd" id="7_cars"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
 sky_top_color = Color(0.38, 0.55, 0.78, 1)
@@ -42,7 +43,7 @@ script = ExtResource("2_cam")
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig"]
 projection = 1
-size = 46.0
+size = 280.0
 current = true
 
 [node name="Terminal" type="Node3D" parent="."]
@@ -56,3 +57,6 @@ script = ExtResource("5_world")
 
 [node name="Traffic" type="Node3D" parent="."]
 script = ExtResource("6_traffic")
+
+[node name="CityTraffic" type="Node3D" parent="."]
+script = ExtResource("7_cars")
