@@ -105,8 +105,11 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 			_route_door = key
 		var now := sim.now + frac
 		if called:
+			var before := _progress
 			_progress = clampf((now - sim.brigade_called_s) / float(sim.config.fire_response_s), 0.0, 1.0)
 			spraying = _progress >= 1.0
+			if before < 1.0 and spraying and sounds:  # pulls up at the fire
+				sounds.arrive("door_suv")
 		# Dying down while the water is on it.
 		var dying := 1.0
 		if spraying:

@@ -79,6 +79,7 @@ static func button(text: String, action: Callable, size := 18, min_width := 0.0)
 	b.add_theme_font_size_override("font_size", size)
 	b.custom_minimum_size = Vector2(min_width, 0)
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(Sounds.click)
 	b.pressed.connect(action)
 	return b
 

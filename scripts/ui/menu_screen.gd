@@ -143,6 +143,7 @@ func _menu_button(text: String, key: String, action: Callable, primary: bool) ->
 	button.add_theme_constant_override("outline_size", 1)
 	button.add_theme_color_override("font_outline_color", ink)
 	_style_button(button, primary, false)
+	button.pressed.connect(Sounds.click)
 	button.pressed.connect(action)
 	var hint := UiTheme.label(key, 15, Color(NAVY_DEEP, 0.75) if primary else UiTheme.TEXT_DIM)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)

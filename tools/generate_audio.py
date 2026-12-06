@@ -204,6 +204,8 @@ def level(x: np.ndarray, rms_db: float) -> np.ndarray:
 
 def clean(source: Path, sound: dict) -> np.ndarray:
     x = trim(decode(source))
+    if sound.get("max_s"):  # long recordings: keep the start (a loop then repeats it)
+        x = x[: int(float(sound["max_s"]) * RATE)]
     if sound.get("loop"):
         x = make_loop(x, 2.0 if sound["kind"] == "music" else 0.5)
     else:
@@ -216,6 +218,8 @@ def save(source: Path, sound: dict, out: Path, origin: dict) -> Path:
     samples = clean(source, sound)
     encode(samples, path)
     record = json.loads(RECORD.read_text(encoding="utf-8")) if RECORD.exists() and out == AUDIO else {}
+    if sound.get("file"):
+        origin = {**origin, "original": sound["file"]}
     record[sound["key"]] = {**origin, "prompt": sound["prompt"], "seconds": round(len(samples) / RATE, 2),
                             "loop": bool(sound.get("loop")), "made": datetime.date.today().isoformat()}
     if out == AUDIO:

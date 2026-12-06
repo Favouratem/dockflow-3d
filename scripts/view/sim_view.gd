@@ -808,7 +808,7 @@ func _call_brigade() -> void:
 	elif sim.brigade_called_s >= 0:
 		say("The fire engine is on its way to %s" % sim.door_name(sim.fire_door))
 	elif sim.act("brigade"):
-		sounds.play("depart")
+		sounds.play("pass_by")
 	else:
 		say("The fire brigade costs %d credits, you have %d" % [sim.config.fire_call_cost, sim.credits])
 
@@ -821,7 +821,7 @@ func _call_ambulance() -> void:
 	elif sim.ambulance_called_s >= 0:
 		say("The ambulance is on its way")
 	elif sim.act("ambulance"):
-		sounds.play("depart")
+		sounds.play("pass_by")
 	else:
 		say("The ambulance costs %d credits, you have %d" % [sim.config.ambulance_cost, sim.credits])
 
@@ -834,7 +834,7 @@ func _call_police() -> void:
 	elif sim.police_called_s >= 0:
 		say("The police are on their way")
 	elif sim.act("police"):
-		sounds.play("depart")
+		sounds.play("pass_by")
 	else:
 		say("The police cost %d credits, you have %d" % [sim.config.police_cost, sim.credits])
 

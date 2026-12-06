@@ -58,7 +58,10 @@ func _process(delta: float) -> void:
 	Materials.set_snow(_snow_cover * 0.85)
 	if sounds:
 		sounds.set_level("rain", _rain_amount)
+		sounds.set_level("rain_light", _rain_amount)
 		sounds.set_level("wind_snow", _snow_amount)
+		sounds.set_level("snow_fall", _snow_amount)
+		sounds.set_level("snow_light", _snow_amount)
 	# Drops fall round the view, wherever the camera looks and however far out it is.
 	var reach := camera_rig.camera.size * 1.4
 	for particles: GPUParticles3D in [_rain, _snow]:

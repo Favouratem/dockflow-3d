@@ -18,18 +18,22 @@ const FILES := {
 	"depart": "res://assets/audio/sfx/depart.wav",
 }
 const FOR_EVENT := {
-	"DOCKED": "dock", "LOADED": "load", "PALLET_MISSED": "miss", "TRUCK_DEPARTED": "depart",
+	"DOCKED": "dock", "LOADED": "load", "PALLET_MISSED": "miss", "TRUCK_DEPARTED": "horn",
 	"INBOUND_DOOR_JAMMED": "miss", "OUTBOUND_DOOR_JAMMED": "miss", "FORKLIFT_BROKE_DOWN": "miss",
 	"FORKLIFT_BATTERY_EMPTY": "miss", "FORKLIFT_CHARGED": "load",
 	"FIRE_STARTED": "fire_alarm", "FIRE_DAMAGE": "miss", "FIRE_OUT": "dock",
 	"DRIVER_INJURED": "alarm_injury", "THEFT_STARTED": "theft_alarm", "PALLET_STOLEN": "miss",
-	"THIEVES_CAUGHT": "dock", "THIEVES_ESCAPED": "miss", "DRIVER_REPLACED": "dock",
+	"THIEVES_CAUGHT": "door_slam", "THIEVES_ESCAPED": "drive_off", "DRIVER_REPLACED": "door_suv",
+	"TRUCK_ARRIVED": "gravel",
 	"COLD_SPOILED": "miss", "PRIORITY_LOADED": "priority", "BREAK_STARTED": "break_bell",
 	"BREAK_OVER": "break_bell", "FORKLIFT_TO_CHARGER": "forklift_beep", "PICKED": "",
 }
 ## A cue that has a stand-in among the 2D game's cues while it is not generated.
-const FALLBACK := {"fire_alarm": "miss", "alarm_injury": "miss", "theft_alarm": "miss", "priority": "load",
-	"break_bell": "", "forklift_beep": "", "ambulance_siren": "siren", "police_siren": "siren"}
+const FALLBACK := {"fire_alarm": "miss", "alarm_injury": "miss", "theft_alarm": "brake_short", "priority": "load",
+	"break_bell": "", "forklift_beep": "", "ambulance_siren": "siren", "police_siren": "siren", "horn": "depart",
+	"door_slam": "dock", "door_suv": "dock", "drive_off": "miss", "gravel": "", "pass_by": "depart", "brake": ""}
+## Music that stands in while a track is not made: the menu's music plays through the shifts too.
+const MUSIC_FALLBACK := {"music_shift": "music_menu"}
 const MUSIC_BUS := "Music"
 const SFX_BUS := "SFX"
 const FADE_S := 1.5  ## loops and music fade in and out over this
@@ -56,9 +60,11 @@ var _sounds := {}  ## key -> its sounds.json entry
 var _players := {}  ## key -> AudioStreamPlayer for one-shots
 var _loops := {}  ## key -> {player, level, target}
 var _music_key := ""
+static var instance: Sounds  ## the game's player, for code without a reference (UiTheme's buttons)
 
 
 func _ready() -> void:
+	instance = self
 	_ensure_bus(MUSIC_BUS)
 	_ensure_bus(SFX_BUS)
 	for key: String in FILES:
@@ -108,6 +114,8 @@ func set_level(key: String, level: float) -> void:
 
 ## Cross-fades to a music track; "" fades the music out.
 func music(key: String) -> void:
+	if key != "" and not has(key):
+		key = MUSIC_FALLBACK.get(key, key)
 	if key == _music_key:
 		return
 	if _music_key != "":
@@ -135,6 +143,18 @@ func player_3d(key: String, unit_size := 25.0) -> AudioStreamPlayer3D:
 ## The sounds.json entries, for the settings and tests.
 func manifest() -> Dictionary:
 	return _sounds
+
+
+## The button click, from anywhere (no-op before the game's Sounds is ready).
+static func click() -> void:
+	if instance != null and is_instance_valid(instance):
+		instance.play("ui_click")
+
+
+## A vehicle pulls up at the scene: tyres, then a door a moment later.
+func arrive(door := "door_suv") -> void:
+	play("brake")
+	get_tree().create_timer(1.1).timeout.connect(func() -> void: play(door))
 
 
 ## The cue for a simulation event, or "".

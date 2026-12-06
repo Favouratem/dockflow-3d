@@ -100,7 +100,10 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 ## Drives a vehicle out while called (progress from the call time), and home when the job is over.
 func _trip(v: Vehicle, called: bool, out_progress: float, rate: float, delta: float, response_s: int) -> void:
 	if called:
+		var before := v.progress
 		v.progress = clampf(out_progress, 0.0, 1.0)
+		if before < 1.0 and v.progress >= 1.0 and sounds:  # pulls up at the scene
+			sounds.arrive("door_slam" if v == police else "door_suv")
 	elif v.progress > 0.0:
 		v.progress = maxf(0.0, v.progress - delta * rate / response_s)
 	_place(v, v.progress, called)

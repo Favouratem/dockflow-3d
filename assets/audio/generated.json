@@ -1,0 +1,164 @@
+{
+  "ambulance_siren": {
+    "source": "imported",
+    "file": "ambulance_siren.mp3",
+    "original": "ES_Vehicles, Siren, Police Siren, Distant - Epidemic Sound.mp3",
+    "prompt": "European ambulance siren, two-tone hi-lo, steady and continuous, close, no traffic",
+    "seconds": 19.5,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "brake": {
+    "source": "imported",
+    "file": "brake.mp3",
+    "original": "ES_Vehicles, Brake, Car, Tire Squeal, Brake Skid 02 - Epidemic Sound.mp3",
+    "prompt": "Car tyres squealing to a stop",
+    "seconds": 2.41,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "brake_short": {
+    "source": "imported",
+    "file": "brake_short.mp3",
+    "original": "ES_Vehicles, Brake, Car, Tire Squeal, Brake Skid 06 - Epidemic Sound.mp3",
+    "prompt": "Short tyre squeal",
+    "seconds": 1.48,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "door_slam": {
+    "source": "imported",
+    "file": "door_slam.mp3",
+    "original": "ES_Vehicles, Door, Car, Close, Hard, External - Epidemic Sound.mp3",
+    "prompt": "Car door shut hard",
+    "seconds": 0.39,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "door_suv": {
+    "source": "imported",
+    "file": "door_suv.mp3",
+    "original": "ES_Vehicles, Door, Car, SUV, Close, External 02 - Epidemic Sound.mp3",
+    "prompt": "SUV door closing",
+    "seconds": 0.29,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "drive_off": {
+    "source": "imported",
+    "file": "drive_off.mp3",
+    "original": "ES_Vehicles, Car, Drive Off Fast - Epidemic Sound.mp3",
+    "prompt": "Car driving off fast",
+    "seconds": 8.0,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "gravel": {
+    "source": "imported",
+    "file": "gravel.mp3",
+    "original": "ES_Vehicles, Tire, Car, Tire Grit On Gravel - Epidemic Sound.mp3",
+    "prompt": "Tyres rolling over gravel",
+    "seconds": 6.0,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "horn": {
+    "source": "imported",
+    "file": "horn.mp3",
+    "original": "ES_Vehicles, Horn, Car, Horn Beep, Short x3 - Epidemic Sound.mp3",
+    "prompt": "Three short car horn beeps",
+    "seconds": 0.7,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "music_menu": {
+    "source": "imported",
+    "file": "music_menu.mp3",
+    "original": "ES_Morning Song - Franz Gordon.mp3",
+    "prompt": "Calm lo-fi industrial instrumental for a management game menu, soft synth pads, warm bass, light percussion, relaxed, no vocals, loopable",
+    "seconds": 155.66,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "pass_by": {
+    "source": "imported",
+    "file": "pass_by.mp3",
+    "original": "ES_Vehicles, Generic By, Car, Pass By, Fast - Epidemic Sound.mp3",
+    "prompt": "Car passing by fast",
+    "seconds": 2.21,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "police_siren": {
+    "source": "imported",
+    "file": "police_siren.mp3",
+    "original": "ES_Vehicles, Siren, Police Siren, Close - Epidemic Sound.mp3",
+    "prompt": "Police car siren wailing up and down continuously, close, no traffic, no voices",
+    "seconds": 10.41,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "rain": {
+    "source": "imported",
+    "file": "rain.mp3",
+    "original": "ES_Rain, General, Heavy Rain, Rainfall 01 - Epidemic Sound.mp3",
+    "prompt": "Steady medium rain falling on a large metal warehouse roof and wet asphalt yard, constant, no thunder, no music, seamless ambience",
+    "seconds": 59.5,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "rain_light": {
+    "source": "imported",
+    "file": "rain_light.mp3",
+    "original": "ES_Rain, Concrete, Light Rain, On Cement, Light Wind - Epidemic Sound.mp3",
+    "prompt": "Light rain on concrete with a light wind",
+    "seconds": 59.5,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "siren": {
+    "source": "imported",
+    "file": "siren.mp3",
+    "original": "ES_Vehicles, Siren, Police Siren, Close - Epidemic Sound.mp3",
+    "prompt": "Fire engine siren wailing continuously, two-tone, steady, close, no traffic",
+    "seconds": 10.41,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "snow_fall": {
+    "source": "imported",
+    "file": "snow_fall.mp3",
+    "original": "ES_Snow, Misc, Snow Falling, Hard, Under Pine Trees, Himalaya 02 - Epidemic Sound.mp3",
+    "prompt": "Snow falling from pine trees",
+    "seconds": 59.5,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "snow_light": {
+    "source": "imported",
+    "file": "snow_light.mp3",
+    "original": "ES_Snow, Misc, Snow Falling, Under Rock, Himalaya 01 - Epidemic Sound.mp3",
+    "prompt": "Soft snow falling",
+    "seconds": 59.5,
+    "loop": true,
+    "made": "2026-12-06"
+  },
+  "ui_click": {
+    "source": "imported",
+    "file": "ui_click.mp3",
+    "original": "ES_Computers, Keyboard & Mouse, Mouse, Apple, Mighty Mouse, Click - Epidemic Sound.mp3",
+    "prompt": "Single mouse click",
+    "seconds": 0.15,
+    "loop": false,
+    "made": "2026-12-06"
+  },
+  "wind_snow": {
+    "source": "imported",
+    "file": "wind_snow.mp3",
+    "original": "ES_Ambience, Forest, Bieszczady Forest Winter Creaking Trees, Snow Falling Down - Epidemic Sound.mp3",
+    "prompt": "Soft cold winter wind blowing gently through an industrial yard, light snowfall ambience, calm, no music",
+    "seconds": 59.5,
+    "loop": true,
+    "made": "2026-12-06"
+  }
+}

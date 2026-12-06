@@ -248,6 +248,15 @@ for priority pallets, a night ambience after dark, and music behind the menu and
 falls back on the 2D game's cues, a missing siren on the fire engine's. A sound that is not made yet is silent, so the game works without them. Settings has
 Volume, Music and Effects.
 
+Most of them now come from Epidemic Sound (under the user's licence, so the repository stays private): heavy and
+light rain, winter wind and falling snow (layered while it snows), the sirens (close for the fire engine and the
+police, distant for the ambulance), "Morning Song" by Franz Gordon as the music (menu and shifts), a mouse click on
+every button, tyres and a door when an emergency vehicle pulls up, a pass-by when one sets off, a horn when an
+outbound truck leaves, gravel when a truck rolls in, a door slam when the thieves are caught and a car driving off
+when they get away. In `sounds.json` these entries name their original file (`file`), and `max_s` keeps only the
+first minute of the long ambience recordings. Still to be made: the warehouse hum, the fire, the fire alarm, the
+hose, the alarms, beeper, bell, chime, night ambience and a separate shift track.
+
 `tools/generate_audio.py` makes them, with Higgsfield or files from anywhere. It needs ffmpeg, numpy and requests.
 
 ```
