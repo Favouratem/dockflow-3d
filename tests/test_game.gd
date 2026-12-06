@@ -23,12 +23,15 @@ func test_settings_round_trip_and_clean_values() -> void:
 	var s := GameSettings.new()
 	s.sound_enabled = false
 	s.volume = 1.7
+	s.music_volume = -2.0
+	s.sfx_volume = 0.3
 	s.speed = 3
 	s.player_name = "  A very long player name  "
 	s.save(path)
 	var back := GameSettings.load_from(path)
 	check(not back.sound_enabled and back.volume == 1.0 and back.speed == 1, "%s %s %s" % [back.sound_enabled, back.volume, back.speed])
 	check(back.player_name == "A very long", "trimmed, cut to 12, trimmed: '%s'" % back.player_name)
+	check(back.music_volume == 0.0 and is_equal_approx(back.sfx_volume, 0.3), "%s %s" % [back.music_volume, back.sfx_volume])
 	_remove(path)
 
 
@@ -87,6 +90,25 @@ func test_tutorial_steps_name_real_checks_and_places() -> void:
 	check(doing == 13, "13 steps wait for the player, got %d" % doing)
 	check(Tutorial.STEPS[-1].title == "Your shift" and not Tutorial.STEPS[-1].has("done"))
 	view.free()
+
+
+func test_the_sound_list_is_complete_and_missing_sounds_stay_quiet() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Sounds.MANIFEST))
+	var keys := {}
+	for entry: Dictionary in data.sounds:
+		check(not keys.has(entry.key), "twice: " + entry.key)
+		keys[entry.key] = true
+		check(data.models.has(entry.kind), entry.key + " has no model for " + entry.kind)
+		check(entry.prompt != "" and entry.duration > 0, entry.key)
+	for needed in ["rain", "wind_snow", "warehouse", "fire", "fire_alarm", "siren", "hose", "music_menu", "music_shift"]:
+		check(keys.has(needed), "the game uses " + needed)
+	var sounds := Sounds.new()
+	sounds._load_generated()
+	sounds.set_level("no_such_sound", 1.0)
+	sounds.music("no_such_music")
+	check(sounds.player_3d("no_such_sound") == null)
+	check(sounds.manifest().size() == data.sounds.size())
+	sounds.free()
 
 
 func test_menu_choices_are_the_2d_game_s() -> void:

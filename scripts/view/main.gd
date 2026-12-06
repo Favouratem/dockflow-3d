@@ -63,10 +63,15 @@ func _ready() -> void:
 	results.back_pressed.connect(_to_menu)
 	results.again_pressed.connect(_again)
 	results.visible = false
+	var ear := AudioListener3D.new()  # positional sounds are heard from the point the camera looks at
+	camera_rig.add_child(ear)
+	ear.make_current()
 	brigade.name = "FireBrigade"
+	brigade.sounds = sounds
 	add_child(brigade)
 	brigade.setup(layout, world)
 	weather.name = "Weather"
+	weather.sounds = sounds
 	add_child(weather)
 	weather.setup(camera_rig, $WorldEnvironment.environment, $Sun)
 	sim_view.brigade = brigade
@@ -154,6 +159,7 @@ func _to_menu() -> void:
 	camera_rig.focus(layout.center())
 	camera_rig.set_zoom(MENU_ZOOM)
 	camera_rig.orbit_speed = 5.0
+	sounds.music("music_menu")
 
 
 func _start(options: Dictionary) -> void:
@@ -176,6 +182,7 @@ func _play(options: Dictionary) -> void:
 	camera_rig.focus(layout.center())
 	camera_rig.set_zoom(PLAY_ZOOM)
 	sim_view.start(options)
+	sounds.music("music_shift")
 
 
 func _again() -> void:
@@ -192,6 +199,7 @@ func _on_shift_over(summary: Dictionary) -> void:
 		})
 		if rank >= 0:
 			sounds.play("depart")
+	sounds.music("music_menu")
 	results.show_results(summary, scores, rank)
 	results.visible = true
 
@@ -199,6 +207,8 @@ func _on_shift_over(summary: Dictionary) -> void:
 func _apply_settings() -> void:
 	sounds.enabled = settings.sound_enabled
 	sounds.volume = settings.volume
+	sounds.music_volume = settings.music_volume
+	sounds.sfx_volume = settings.sfx_volume
 
 
 # ------------------------------------------------------------------ check runs

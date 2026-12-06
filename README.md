@@ -188,6 +188,38 @@ godot --headless --path . --script res://tools/dump_models.gd -- res://assets/fa
 
 Run `git lfs install` once on each machine before cloning.
 
+## Sound and music
+
+The game plays the 2D game's four cues (dock, load, miss, depart) and, once they are made, the generated sounds
+listed in `assets/audio/sounds.json`: rain and wind with the weather, a quiet warehouse hum during a shift, the fire's
+crackle and alarm, the fire engine's siren and hose (positional: louder where the camera looks), and music behind
+the menu and during a shift. A sound that is not made yet is silent, so the game works without them. Settings has
+Volume, Music and Effects.
+
+`tools/generate_audio.py` makes them, with Higgsfield or files from anywhere. It needs ffmpeg, numpy and requests.
+
+```
+python tools/generate_audio.py list                     # what is there, what is missing
+python tools/generate_audio.py generate --dry-run       # what it would ask for
+$env:HF_KEY = "<key id>:<key secret>"                   # from https://console.higgsfield.ai
+python tools/generate_audio.py generate                 # every missing sound (uses credits)
+python tools/generate_audio.py generate siren --force   # one sound again
+python tools/generate_audio.py import                   # files you downloaded, in assets/audio/incoming
+```
+
+For `import`, make the sounds on higgsfield.ai (Mirelo text-to-audio for effects, ElevenLabs Music or Sonilo for
+music; the prompts and lengths are in `sounds.json`) and save them in `assets/audio/incoming` named after their key
+(`rain.mp3`, `music_menu.wav` ...). Either way the tool trims silence, cross-fades loops so they repeat without a
+click, fades one-shots, sets each sound's level, saves it as `assets/audio/<kind>/<key>.ogg` and notes the model,
+prompt and date in `assets/audio/generated.json`. To change a sound, edit its prompt in `sounds.json` and generate
+it again with `--force`.
+
+Higgsfield's API docs only document image and video models, so the audio model paths in `sounds.json` are a guess:
+if a request fails, the tool prints the API's answer, and the path from your API console goes in
+`models.sfx.path` or `models.music.path`. Check Higgsfield's terms for using generated audio in a game you share,
+and keep the API key out of the repository (the tool reads it from the environment only). When exporting the
+game, add `*.json` to the export's non-resource files so `sounds.json` ships.
+
 ## Tests
 
 ```

@@ -186,6 +186,7 @@ func _process(delta: float) -> void:
 		brigade.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
 	if weather_view:
 		weather_view.show_weather(sim.weather)
+	sounds.set_level("warehouse", 0.0 if demo or spd <= 0.0 else 1.0)
 	if not sim.notices.is_empty():
 		if not demo:
 			say(sim.notices[-1])

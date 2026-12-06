@@ -111,6 +111,8 @@ func _settings_page() -> void:
 	_title("Settings", 44)
 	_selector("Sound", ["on", "off"], 0 if settings.sound_enabled else 1, func(i: int) -> void: settings.sound_enabled = i == 0)
 	_selector("Volume", VOLUMES, roundi(settings.volume * 10.0), func(i: int) -> void: settings.volume = i / 10.0)
+	_selector("Music", VOLUMES, roundi(settings.music_volume * 10.0), func(i: int) -> void: settings.music_volume = i / 10.0)
+	_selector("Effects", VOLUMES, roundi(settings.sfx_volume * 10.0), func(i: int) -> void: settings.sfx_volume = i / 10.0)
 	var speeds: Array = GameSettings.SPEEDS.map(func(v: int) -> String: return "%dx" % v)
 	_selector("Start speed", speeds, GameSettings.SPEEDS.find(settings.speed), func(i: int) -> void: settings.speed = GameSettings.SPEEDS[i])
 	var row := _row_panel()

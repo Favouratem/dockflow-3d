@@ -2,3 +2,6 @@
 .godot/
 /android/
 
+
+# Audio downloaded for tools/generate_audio.py import (the cleaned copies go to assets/audio)
+/assets/audio/incoming/

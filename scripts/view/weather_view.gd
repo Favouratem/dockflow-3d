@@ -13,6 +13,7 @@ const HEIGHT := 34.0  ## where the drops start, above the ground
 var camera_rig: IsoCameraRig
 var environment: Environment
 var sun: DirectionalLight3D
+var sounds: Sounds  ## the rain and wind loops (when generated)
 var weather := Simulation.Weather.CLEAR
 var _rain: GPUParticles3D
 var _snow: GPUParticles3D
@@ -51,6 +52,9 @@ func _process(delta: float) -> void:
 	var settling := weather == Simulation.Weather.SNOW
 	_snow_cover = move_toward(_snow_cover, 1.0 if settling else 0.0, delta / (SETTLE_S if settling else SETTLE_S * 2.0))
 	Materials.set_snow(_snow_cover * 0.85)
+	if sounds:
+		sounds.set_level("rain", _rain_amount)
+		sounds.set_level("wind_snow", _snow_amount)
 	# Drops fall round the view, wherever the camera looks and however far out it is.
 	var reach := camera_rig.camera.size * 1.4
 	for particles: GPUParticles3D in [_rain, _snow]:

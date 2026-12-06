@@ -16,6 +16,10 @@ const HOME_SPEED := 1.0  ## fraction of the outward time the drive home takes
 
 var layout: TerminalLayout
 var world: WorldMap
+var sounds: Sounds  ## set before setup: the crackle, siren and hose (when generated)
+var _crackle: AudioStreamPlayer3D
+var _siren: AudioStreamPlayer3D
+var _hose: AudioStreamPlayer3D
 var engine: Node3D
 var _beacons: Array[OmniLight3D] = []
 var _beacon_meshes: Array[MeshInstance3D] = []
@@ -38,6 +42,10 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	engine = _make_engine()
 	add_child(engine)
 	_make_fire()
+	if sounds:
+		_crackle = _attach(sounds.player_3d("fire", 20.0), _fire, Vector3(0, 2, 0))
+		_siren = _attach(sounds.player_3d("siren", 40.0), engine, Vector3(0, 3, 2))
+		_hose = _attach(sounds.player_3d("hose", 20.0), engine, Vector3(0, 4, 0))
 	_station_label = Label3D.new()
 	_station_label.text = "FIRE STATION"
 	_station_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -56,6 +64,9 @@ func reset() -> void:
 	_progress = 0.0
 	_route_door = ""
 	_fire.visible = false
+	_sound(_crackle, false)
+	_sound(_siren, false)
+	_sound(_hose, false)
 	_flames.emitting = false
 	_smoke.emitting = false
 	_water.emitting = false
@@ -117,11 +128,26 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		_water.look_at(nozzle + to_fire.normalized(), Vector3.UP)
 		(_water.process_material as ParticleProcessMaterial).initial_velocity_min = sqrt(to_fire.length() * 9.8) * 1.05
 		(_water.process_material as ParticleProcessMaterial).initial_velocity_max = sqrt(to_fire.length() * 9.8) * 1.15
+	_sound(_crackle, burning)
+	_sound(_siren, _progress > 0.0 and _progress < 1.0)
+	_sound(_hose, spraying)
 	var flashing := _progress > 0.0 or called
 	for i in _beacons.size():
 		var on := flashing and int(_time * 6.0 + i) % 2 == 0
 		_beacons[i].visible = on
 		(_beacon_meshes[i].material_override as StandardMaterial3D).emission_energy_multiplier = 6.0 if on else 0.2
+
+
+func _attach(player: AudioStreamPlayer3D, parent: Node3D, at: Vector3) -> AudioStreamPlayer3D:
+	if player != null:
+		player.position = at
+		parent.add_child(player)
+	return player
+
+
+func _sound(player: AudioStreamPlayer3D, on: bool) -> void:
+	if player != null and player.playing != on:
+		player.playing = on
 
 
 # ------------------------------------------------------------------ the route

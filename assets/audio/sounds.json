@@ -1,0 +1,36 @@
+{
+  "_about": "The game's generated sounds and music. tools/generate_audio.py makes each one from its prompt (Higgsfield API) or imports a file you downloaded, and saves it as assets/audio/<kind>/<key>.ogg. The game plays what is there and stays quiet for what is missing. The model paths are not confirmed by Higgsfield's API docs (they only document image and video): if a request fails, put the path from your Higgsfield API console in models.<kind>.path.",
+  "models": {
+    "sfx": {"id": "mirelo_text_to_audio", "path": "mirelo_text_to_audio", "extra": {}},
+    "music": {"id": "elevenlabs_music_v2_5", "path": "elevenlabs_music_v2_5", "extra": {"force_instrumental": true}}
+  },
+  "sounds": [
+    {"key": "rain", "kind": "sfx", "loop": true, "duration": 20, "level_db": -20,
+     "use": "while it rains",
+     "prompt": "Steady medium rain falling on a large metal warehouse roof and wet asphalt yard, constant, no thunder, no music, seamless ambience"},
+    {"key": "wind_snow", "kind": "sfx", "loop": true, "duration": 20, "level_db": -22,
+     "use": "while it snows",
+     "prompt": "Soft cold winter wind blowing gently through an industrial yard, light snowfall ambience, calm, no music"},
+    {"key": "warehouse", "kind": "sfx", "loop": true, "duration": 20, "level_db": -28,
+     "use": "quietly during a shift",
+     "prompt": "Busy warehouse interior ambience, distant electric forklifts humming, pallets set down, roller doors, muffled voices, no music"},
+    {"key": "fire", "kind": "sfx", "loop": true, "duration": 10, "level_db": -16,
+     "use": "at a burning door",
+     "prompt": "Large fire burning at a warehouse door, wood and cardboard crackling and roaring steadily"},
+    {"key": "fire_alarm", "kind": "sfx", "loop": false, "duration": 3, "level_db": -16,
+     "use": "when a fire breaks out",
+     "prompt": "Industrial fire alarm bell ringing in a large warehouse for three seconds"},
+    {"key": "siren", "kind": "sfx", "loop": true, "duration": 8, "level_db": -16,
+     "use": "on the fire engine while it drives",
+     "prompt": "Fire engine siren wailing continuously, two-tone, steady, close, no traffic"},
+    {"key": "hose", "kind": "sfx", "loop": true, "duration": 6, "level_db": -18,
+     "use": "while the fire engine sprays",
+     "prompt": "Powerful fire hose water jet spraying onto a burning wall, rushing water and hissing steam"},
+    {"key": "music_menu", "kind": "music", "loop": true, "duration": 90, "level_db": -20,
+     "use": "behind the main menu and the results",
+     "prompt": "Calm lo-fi industrial instrumental for a management game menu, soft synth pads, warm bass, light percussion, relaxed, no vocals, loopable"},
+    {"key": "music_shift", "kind": "music", "loop": true, "duration": 150, "level_db": -22,
+     "use": "during a shift",
+     "prompt": "Unobtrusive upbeat instrumental for a logistics simulation game, steady groove, light electronic beat, marimba and plucked synths, focused mood, no vocals, loopable"}
+  ]
+}
