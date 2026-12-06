@@ -1,7 +1,8 @@
 # DockFlow 3D
 
 The DockFlow cross-dock game in 3D with an isometric camera, built in Godot 4.7.
-It runs the 2D Python version's simulation, ported rule for rule to GDScript, in a 300 m x 220 m hall.
+It runs the 2D Python version's simulation, ported rule for rule to GDScript, in a hall with the 2D game's floor plan,
+in a small town of about 320 m.
 
 A shift runs from 06:00 to 14:00. Trucks bring pallets to the four delivery doors; each pallet must reach the
 exit door of its route before that route's truck leaves. Forklifts do the carrying, their batteries run down,
@@ -17,25 +18,46 @@ godot --path .
 godot --path . -- --difficulty=rush_hour --seed=2 --doors=manual --rule=fifo
 ```
 
+The first command opens the main menu over the live warehouse, with the camera slowly circling. The second starts
+a shift with those choices at once.
+
+**Main menu** (as the 2D game): Up/Down choose a row and Left/Right change it: difficulty (Easy, Normal,
+Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO, EDD, nearest, weighted) and
+random events (on, off). Enter starts the shift in place, H shows the high scores, S the settings (sound, volume,
+start speed, player name), T the tutorial, Esc quits.
+
+**During a shift:**
+
 | Control | Action |
 |---|---|
-| Q / E | Rotate the view 90° |
-| Mouse wheel | Zoom, from one forklift out to the whole 1 km city |
-| W A S D, middle-drag | Pan |
-| Home | Back to the terminal |
-| Space or P | Pause |
-| + / - | Faster / slower: 1, 5, 10 (the start), 30, 60 or 120 simulated seconds a second |
-| Click a forklift | Select it (click it again, or the floor, or Esc to clear) |
-| Then the charging station, or C | Pay and send it to charge (20 cr, a repair 35 cr) |
+| Arrow keys, right-drag or middle-drag | Pan |
+| Mouse wheel | Zoom, from one forklift out to the hall and both truck yards |
+| Q / E | Turn the view 90° |
+| Home | Back to the hall |
+| P or Space | Pause (the pause panel: P resume, R restart, Esc menu) |
+| 1 / 2 / 3 | Speed 1x / 2x / 4x (1x: 30 simulated seconds a second, a shift lasts 16 minutes) |
+| Click a truck's card in the yard panel, then a free IN door | Dock that truck there (manual doors) |
+| A | Doors automatic or manual |
+| D | Next forklift rule |
+| Click a forklift | Select it (click it again, the floor or Esc to clear) |
 | Then an exit door | It only carries pallets for that route |
-| F | Release the selected forklift (all of them when none is selected) |
-| Click a jammed door | Repair it at once (25 cr) |
-| Click a waiting truck, then a free delivery door | Dock it there |
-| G | Door assignment: FCFS, greedy (the start), Hungarian, or manual |
-| Tab | Dispatch rule: FIFO, earliest due date (the start), nearest, weighted |
-| M, or click the market | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries |
-| N / L | New shift / next difficulty |
-| H | Show or hide the help |
+| Then the charger, or C | Pay and send it to charge (or to repair when broken) |
+| F | Free the selected forklift (all of them when none is selected) |
+| Click a jammed door | Repair it at once |
+| M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries |
+| R | Restart the shift |
+| Esc | Back to the menu |
+
+The game pauses when the window loses focus. At 14:00 the results screen shows the score, the grade, the KPIs
+and the high scores (R plays again, Enter or Esc goes back to the menu).
+
+**Tutorial** (T on the menu): the 2D game's 20 steps on a calm practice shift (Easy, manual doors, FIFO, seed 7).
+Reading steps stop the clock (Enter goes on); doing steps wait for you to do the thing, with the place to click
+marked on the floor. Tab skips a step.
+
+Settings and high scores are saved to `settings.json` and `scores.json` in Godot's user data folder
+(`%APPDATA%/Godot/app_userdata/Dockflow3d`); each shift's events are written to `logs/events_game_*.csv` there,
+with the 2D game's columns.
 
 ## Folders
 
@@ -51,20 +73,22 @@ godot --path . -- --difficulty=rush_hour --seed=2 --doors=manual --rule=fifo
 | `scenes` | Godot scenes (`main.tscn` is the entry scene) |
 | `scripts/sim` | The simulation, ported from the Python core (no rendering code) |
 | `scripts/view` | Camera, terminal view, rendering |
+| `scripts/game` | Settings, high scores, the event log, sounds, the tutorial |
+| `scripts/ui` | Menu, HUD (top bar, yard cards, dashboard, market, pause), results |
 | `tests` | Simulation tests |
 
 ## How it is built
 
-- `scripts/sim/terminal_layout.gd`: `TerminalLayout.hall()` is the 3D game's floor, a 300 m x 220 m hall that is all
-  playable. One cell is 2 m; grid x is world X and grid y is world Z. Four delivery doors are on the north long wall and
-  four exit doors on the south long wall. Inside are goods receiving, quality control, two storage blocks of racking,
-  sorting with conveyors and staging, packing, and goods dispatch. `TerminalLayout.new()` is still the 2D game's layout,
-  for checking the simulation port.
-- `scripts/view/terminal_view.gd` builds each kind of object in its own `_make_*` function from the Fab models (see Assets).
-- `scripts/view/surroundings.gd` builds the fenced site: a 40 m truck yard in front of each door wall, gates, car parks,
-  office, signs.
-- `scripts/view/world_map.gd` builds the 1 km x 1 km city around the site: 22 m main roads framing it, 10 m streets every
-  125 m with zebra crossings, sidewalks, lamps and two roundabouts, and a lake in the north-west corner.
+- `scripts/sim/terminal_layout.gd`: the game uses `TerminalLayout.new(4, 4, 24)`, the 2D game's floor plan:
+  15 x 16 cells of 2 m, four delivery doors on the north wall and four exit doors on the south, 24 staging slots,
+  pillars, the charger and the market. Grid x is world X and grid y is world Z.
+- `scripts/view/terminal_view.gd` builds the hall from the Fab models (see Assets): the concrete floor with lane and bay lines,
+  6 m walls, garage doors with IN / EXIT signs, pillars with guards, the MARKET kiosk, and shelves, boxes and pallet
+  stacks along the walls that block no cell. Walls that face the camera drop to 1.2 m so the floor stays in view.
+- `scripts/view/surroundings.gd` builds the fenced site: an asphalt truck yard with concrete aprons in front of each door
+  wall, gates, car parks, a small office, signs.
+- `scripts/view/world_map.gd` builds the 320 m town around the site: main roads framing it, side streets with zebra
+  crossings, sidewalks and lamps, and a lake in the north-west.
 - `scripts/view/landmarks.gd` fills the blocks: the 100 m BIZCORP tower, mega mall, hospital, fire station, police,
   school with sports courts, apartments, suburban houses, parks with fountains, a playground, and on the lake an arched
   bridge, lighthouse island, yachts and a pier. Each is its own function of simple shapes, so a model can replace it later.
@@ -77,8 +101,8 @@ godot --path . -- --difficulty=rush_hour --seed=2 --doors=manual --rule=fifo
 - `shaders/` and `scripts/view/materials.gd`: a facade shader that draws a window grid on every floor of any box
   (glass towers, brick, plain walls), animated lake water, tree crowns that sway and vary in colour, and grass ground
   that hides texture repeats from high above.
-- `scripts/view/charging_station.gd` builds the FORKLIFT CHARGING STATION in the north-east corner of receiving:
-  canopy and sign, two charging points with charger units, live screens, cables and beacons, a queue box, the
+- `scripts/view/charging_station.gd` builds a compact FORKLIFT CHARGING STATION against the east wall at the 2D
+  game's charger cell: canopy and sign, two charging points with charger units, live screens, cables and beacons, a queue box, the
   rules board and a CHARGING OVERVIEW monitor with every forklift's battery.
 
 ## The simulation
@@ -100,18 +124,15 @@ The rules are the 2D game's, second for second. What differs:
   ones every time).
 - Errors return `false` or `null` (and `push_error`) where Python raises `ValueError`; `ScenarioConfig.errors()`
   lists what is wrong with a configuration.
-- `ScenarioConfig.game()` sets up the 3D game: the preset on the big hall with 72 staging slots, random events on,
-  forklifts at 5 m/s (`forklift_speed_pct` 250; the 2D game drives 1 cell a second) and a score that charges
-  0.01 a metre driven instead of 0.1. The hall's trips are about twice as long as the 2D game's, so the fleets are
-  larger: 8 forklifts on Easy, 6 on Normal and on Rush hour. `tools/balance.gd` plays shifts headless to check
-  this: automatic play gets 2 stars on Easy and Normal, and on Rush hour FIFO fails while greedy + EDD mostly
-  passes, as in the 2D game.
+- `ScenarioConfig.game()` sets up the 3D game: the 2D preset on the 2D floor plan, with the 2D game's forklift speed
+  and travel penalty. `tools/balance.gd` plays shifts headless to check it: automatic play gets 2 to 3 stars on Easy
+  and Normal, and Rush hour is hard, with FIFO failing it, as in the 2D game.
 - One new event, `TRUCK_EMPTY`, tells the view when an emptied inbound truck leaves its door.
 
 `scripts/view/sim_view.gd` runs the simulation and shows it: forklifts drive along the cells they move each second,
 staged pallets stand in their slots coloured by route (as in 2D, a pallet appears in staging when it is unloaded),
-labels above the doors show what is docked, each route's departure time and jams, and the HUD shows the clock,
-credits, KPIs and grade. Inbound trucks leave the map edge early enough to reach the gate at their arrival time;
+labels above the doors show what is docked, each route's departure time and jams ("R1 mm:ss | n" as in 2D), the
+claimed pallets and each forklift's path are marked on the floor, and the HUD shows the clock, credits, KPIs and grade. Inbound trucks leave the map edge early enough to reach the gate at their arrival time;
 the next outbound truck waits at the gate while the last one leaves.
 
 ```
@@ -135,12 +156,12 @@ The scene uses these Fab packs, kept in `assets/fab/` and stored with Git LFS:
 | Stylized Energy Cell | `assets/fab/energy_cell` | the battery icon on the charging station sign |
 | Emergency Light | `assets/fab/emergency_light` | beacons on the charger units |
 | Trees and bush Pack (low poly) | `assets/fab/bushes` | potted plants at the charging station |
-| Grass Flowers, Uncut Grass, Brick, Stone, 10 2K Space PBR (metal panel) | `assets/fab/materials` | ground, lawns, brick walls, the lighthouse island (1024 px copies) |
+| Grass Flowers, Uncut Grass, Brick, Stone, 10 2K Space PBR (metal panel), two Concrete Floor sets | `assets/fab/materials` | ground, lawns, brick walls, the hall floor, the yard concrete, the lighthouse island (1024 px copies) |
 
 They are under the Fab Standard License: use in the game is allowed, but the raw files may not be
 redistributed, so keep this repository private. `tools/copy_fab_assets.ps1` copies the packs again
 from the Epic Games Launcher's Fab library, and `tools/copy_fab_materials.py` copies the surface
-textures (scaled down to 1024 px) and the extra models (lighthouse, energy cell, emergency light, bushes). The warehouse pack was downloaded without its textures,
+textures (scaled down to 1024 px, softened and toned towards a plain colour so they read flat) and the extra models (lighthouse, energy cell, emergency light, bushes). The warehouse pack was downloaded without its textures,
 so `scripts/view/models.gd` gives its meshes flat colours.
 
 `scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the hall; `surroundings.gd` the
@@ -160,5 +181,13 @@ godot --headless --path . --script res://tests/run_tests.gd
 
 The suites port the 2D game's core tests: `test_simulation.gd` (simulation, forklift control, manual docking),
 `test_entities.gd` (entities, arrivals, KPIs, grading, config, path-finding), `test_strategies.gd` and
-`test_events.gd` (random events, batteries, charging, the market). Checks that compare exact numbers of a Python
+`test_events.gd` (random events, batteries, charging, the market), and `test_game.gd` (settings, high scores,
+the CSV event log, the tutorial's steps, the menu's choices). Checks that compare exact numbers of a Python
 run test the same property instead, since the random numbers differ. `tests/suite.gd` has the shared helpers.
+
+`scripts/view/main.gd` also takes options for check runs; `--screenshot=C:/path/shot.png` saves one frame and quits:
+
+```
+godot --path . -- --menu --screenshot=C:/tmp/menu.png
+godot --path . -- --tutorial=5 --wait=300 --zoom=40 --at=10,12 --turn=1 --screenshot=C:/tmp/step5.png
+```
