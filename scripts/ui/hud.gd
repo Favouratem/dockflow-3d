@@ -27,6 +27,9 @@ var selected_truck := -1
 var _clock: Label
 var _clock_bar: ProgressBar
 var _difficulty: Label
+var _weather: Label
+var _fire_banner: PanelContainer
+var _fire_text: Label
 var _speed: Label
 var _yard_title: Label
 var _yard: YardList
@@ -69,6 +72,7 @@ func _ready() -> void:
 	_build_dashboard()
 	_build_tutorial()
 	_build_overlays()
+	_build_fire_banner()
 	_highlight = Highlight.new()
 	_highlight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -108,6 +112,8 @@ func _build_top() -> void:
 	row.add_child(_clock_bar)
 	_difficulty = UiTheme.label("Normal", 18, UiTheme.TEXT_DIM)
 	row.add_child(_difficulty)
+	_weather = UiTheme.label("", 18, Color8(170, 205, 255))
+	row.add_child(_weather)
 	var spacer2 := Control.new()
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer2)
@@ -331,10 +337,33 @@ func _on_veil_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ refresh
 
 
+## A red banner under the top bar while a door burns.
+func _build_fire_banner() -> void:
+	_fire_banner = UiTheme.framed(self, Color8(120, 20, 18), Color8(255, 150, 60))
+	_fire_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fire_banner.anchor_left = 0.5
+	_fire_banner.anchor_right = 0.5
+	_fire_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_fire_banner.offset_top = TOP + 6
+	_fire_text = UiTheme.label("", 20, Color8(255, 236, 200), true)
+	_fire_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fire_banner.add_child(_fire_text)
+	_fire_banner.visible = false
+
+
 func refresh() -> void:
 	var sim := view.sim
 	if sim == null:
 		return
+	_weather.text = view.weather_text()
+	_weather.add_theme_color_override("font_color", {Simulation.Weather.RAIN: Color8(140, 185, 255), Simulation.Weather.SNOW: Color8(235, 245, 255)}.get(sim.weather, UiTheme.TEXT_DIM))
+	var fire := view.fire_text()
+	_fire_banner.visible = fire != "" and (view.tutorial == null or not view.tutorial.active)
+	if fire != _fire_text.text:
+		_fire_text.text = fire
+		_fire_banner.reset_size()
+		_fire_banner.offset_left = -_fire_banner.size.x / 2.0
+		_fire_banner.offset_right = _fire_banner.size.x / 2.0
 	var cfg := sim.config
 	_clock.text = "%s  /  %s" % [UiTheme.clock(sim.now), UiTheme.clock(cfg.shift_seconds)]
 	_clock_bar.value = 100.0 * sim.now / cfg.shift_seconds

@@ -7,10 +7,14 @@ extends Node3D
 ##   --menu         stay on the menu (otherwise a shift starts at once)
 ##   --tutorial=3   start the tutorial at step 3 (1-based)
 ##   --turn=2       turn the view 180 degrees
-##   --zoom=80      metres visible vertically
+##   --zoom=80      metres visible vertically (past the play limit too, for overviews)
 ##   --wait=600     let 600 simulated seconds pass first (run fast), then pause
 ##   --difficulty=easy, --seed=2, --doors=manual, --rule=fifo, --events=off   the shift to play
 ##   --at=x,z       centre the view on a world point
+##   --weather=rain or snow   that weather for the whole shift
+##   --fire=n       set door n on fire (0-3 the IN doors, 4-7 the exit doors), with credits to pay
+##   --brigade      and call the fire brigade at once
+##   --nohud        hide the panels (town overviews)
 
 const PLAY_ZOOM := 58.0
 const MENU_ZOOM := 75.0
@@ -30,6 +34,8 @@ var sounds := Sounds.new()
 var hud := Hud.new()
 var menu := MenuScreen.new()
 var results := ResultsScreen.new()
+var brigade := FireBrigade.new()
+var weather := WeatherView.new()
 var _last_options := {}
 
 
@@ -57,12 +63,20 @@ func _ready() -> void:
 	results.back_pressed.connect(_to_menu)
 	results.again_pressed.connect(_again)
 	results.visible = false
+	brigade.name = "FireBrigade"
+	add_child(brigade)
+	brigade.setup(layout, world)
+	weather.name = "Weather"
+	add_child(weather)
+	weather.setup(camera_rig, $WorldEnvironment.environment, $Sun)
+	sim_view.brigade = brigade
+	sim_view.weather_view = weather
 	sim_view.setup(layout, terminal, traffic, sounds, hud)
 	sim_view.shift_over.connect(_on_shift_over)
 	sim_view.menu_requested.connect(_to_menu)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
-	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0)
+	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0).merge(world.fire_station)  # the station must be clickable
 	camera_rig.focus(layout.center())
 	var args := OS.get_cmdline_user_args()
 	var direct := {}
@@ -100,11 +114,25 @@ func _ready() -> void:
 		var options := {"difficulty": "normal", "door": "greedy", "rule": "edd", "events": true}
 		options.merge(direct, true)
 		_start(options)
+	var sim := sim_view.sim
+	for arg in args:
+		if arg.begins_with("--weather="):
+			sim.set_weather(Simulation.WEATHER_NAMES.find(arg.trim_prefix("--weather=")), sim.config.shift_seconds)
+		elif arg.begins_with("--fire="):
+			var n := int(arg.trim_prefix("--fire="))
+			sim.credits = maxi(sim.credits, 200)
+			sim.start_fire(sim.inbound_doors[n] if n < 4 else sim.outbound_doors[n - 4])
+		elif arg == "--brigade":
+			sim.call_fire_brigade()
+		elif arg == "--nohud":
+			hud.modulate.a = 0.0
 	for arg in args:
 		if arg.begins_with("--turn="):
 			camera_rig.turn(int(arg.trim_prefix("--turn=")))
 		elif arg.begins_with("--zoom="):
-			camera_rig.set_zoom(float(arg.trim_prefix("--zoom=")))
+			var size := float(arg.trim_prefix("--zoom="))
+			camera_rig.max_zoom = maxf(camera_rig.max_zoom, size)  # check runs may look wider than play
+			camera_rig.set_zoom(size)
 		elif arg.begins_with("--at="):
 			var xz := arg.trim_prefix("--at=").split(",")
 			camera_rig.position = Vector3(float(xz[0]), 0, float(xz[1]))

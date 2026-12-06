@@ -20,6 +20,8 @@ const FACADE_TEXTURES := {"brick": "brick", "school": "brick"}  ## bodies that g
 
 var root: Node3D
 var inst: Instancer
+var fire_station := Rect2()  ## the fire station's lot; the player clicks it to call the brigade
+var fire_engine_home := Vector3.ZERO  ## where the fire engine stands, facing the street (+z)
 var rng: RandomNumberGenerator
 var _colours := {}  ## box key -> colour, for the facades
 
@@ -77,6 +79,7 @@ func block(lot: Rect2, kind: String) -> void:
 		"hospital": _hospital(lot)
 		"fire_station": _fire_station(lot)
 		"police": _police(lot)
+		"police_park": _police_park(lot)
 		"school": _school(lot)
 		"houses": _houses(lot)
 		"playground": _playground(lot)
@@ -157,7 +160,11 @@ func _fire_station(lot: Rect2) -> void:
 		var door := at + Vector3((i - 1) * size.x * 0.28, 0, size.z / 2.0 + 0.1)
 		inst.add_box("red", door, Vector3(size.x * 0.2, 6.0, 0.3))
 	_sign("FIRE STATION", at + Vector3(0, 9.0, size.z / 2.0 + 0.4), 0.0, 26.0, Color8(160, 20, 20), 2.2)
-	_fire_truck(at + Vector3(size.x * 0.28, 0, size.z / 2.0 + 9.0))
+	# The engine itself is FireBrigade's: it stands here until the player calls it out.
+	fire_station = lot
+	fire_engine_home = at + Vector3(size.x * 0.28, 0, size.z / 2.0 + 7.0)
+	inst.add_box("white", fire_engine_home, Vector3(4.0, 0.03, 11.0), 0.0, 0.0, 0.0, false)
+	_trees_round(lot, 6)
 
 
 func _police(lot: Rect2) -> void:
@@ -171,6 +178,13 @@ func _police(lot: Rect2) -> void:
 		var car := at + Vector3(-size.x * 0.4 + i * 5.0, 0, size.z / 2.0 + 10.0)
 		inst.add("police_car", Transform3D(Basis(Vector3.UP, PI / 2.0), car))
 	_trees_round(lot, 8)
+
+
+## The picture's west side: a park with a fountain by the lake, and the POLICE station beside it.
+func _police_park(lot: Rect2) -> void:
+	var split := lot.position.x + lot.size.x * 0.45
+	_park(Rect2(lot.position, Vector2(split - lot.position.x, lot.size.y)), true)
+	_police(Rect2(split, lot.position.y, lot.end.x - split, lot.size.y))
 
 
 ## The SCHOOL: L-shaped three-storey building, football and basketball courts, buses.
@@ -190,8 +204,8 @@ func _school(lot: Rect2) -> void:
 ## Suburban houses from the city pack, with gardens and trees.
 func _houses(lot: Rect2) -> void:
 	_base(lot, "lawn")
-	var cols := maxi(1, int(lot.size.x / 34.0))
-	var rows := maxi(1, int(lot.size.y / 34.0))
+	var cols := maxi(1, int(lot.size.x / 26.0))
+	var rows := maxi(1, int(lot.size.y / 26.0))
 	for i in cols:
 		for j in rows:
 			var at := Vector3(lot.position.x + lot.size.x * (i + 0.5) / cols, 0, lot.position.y + lot.size.y * (j + 0.5) / rows)

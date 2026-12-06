@@ -37,6 +37,20 @@ var _inst := Instancer.new(250.0)
 var _landmarks: Landmarks
 var roundabouts: Array[Vector2] = []  ## junction centres with a roundabout; read by CityTraffic
 
+## The fire station's lot and the spot its engine stands on (FireBrigade).
+var fire_station: Rect2:
+	get:
+		return _landmarks.fire_station
+
+var fire_engine_home: Vector3:
+	get:
+		return _landmarks.fire_engine_home
+
+## The east-west streets half way down the site; the fire station faces the eastern one.
+var mid_z: float:
+	get:
+		return (north_z + south_z) / 2.0
+
 
 func build(terminal: TerminalLayout) -> void:
 	layout = terminal
@@ -97,7 +111,6 @@ func _ground() -> void:
 func _plan_streets() -> void:
 	var b := bounds
 	var mid_x := (west_x + east_x) / 2.0
-	var mid_z := (north_z + south_z) / 2.0
 	# Main roads, edge to edge.
 	_street(true, north_z, MAIN_HALF, b.position.x, b.end.x, true)
 	_street(true, south_z, MAIN_HALF, b.position.x, b.end.x, true)
@@ -323,36 +336,34 @@ func _inside_sidewalks(lot: Rect2) -> Rect2:
 	return Rect2(x0, z0, x1 - x0, z1 - z0)
 
 
-## Which landmark goes in a block, by where it lies around the site (the picture's layout).
+## Which landmark goes in a block, by where it lies around the site, as in the reference picture:
+## the lake north-west with BIZCORP beside it, the MEGA MALL north, the HOSPITAL north-east, the
+## FIRE STATION east, POLICE and a park west, the SCHOOL south-west, houses south and a
+## playground south-east.
 func _kind(lot: Rect2) -> String:
 	var c := lot.get_center()
 	var west := c.x < west_x
 	var east := c.x > east_x
 	var north := c.y < north_z
 	var south := c.y > south_z
-	var ring_x := (west and c.x > west_x - SPACING) or (east and c.x < east_x + SPACING)
-	var ring_z := (north and c.y > north_z - SPACING) or (south and c.y < south_z + SPACING)
 	var mid_x := (west_x + east_x) / 2.0
-	var mid_z := (north_z + south_z) / 2.0
-	if c.x < lake_x and c.y < lake_z + 90.0:
+	if c.x < lake_x and c.y < lake_z:
 		return "waterfront"
-	if west and north and ring_x:
-		return "bizcorp" if ring_z else "park"
-	if north and ring_z and not west and not east:
-		return "offices" if c.x < mid_x else "mall"
-	if east and north and ring_x and ring_z:
+	if north and not west and not east:
+		return "bizcorp" if c.x < mid_x else "mall"
+	if north and east:
 		return "hospital"
-	if east and ring_x and not north and not south:
+	if east and not south:
 		return "fire_station" if c.y < mid_z else "apartments"
-	if west and ring_x and not north and not south:
-		return "offices" if c.y < mid_z else "police"
-	if south and ring_z and not west and not east:
-		return "school" if c.x < mid_x else "houses"
-	if east and south and ring_x and ring_z:
+	if west and not north and not south:
+		return "police_park"
+	if south and west:
+		return "school"
+	if south and east:
 		return "playground"
-	if south or (east and not north):
-		return "houses" if _rng.randf() < 0.6 else "apartments"
-	return "apartments" if _rng.randf() < 0.7 else "houses"
+	if south:
+		return "houses" if c.x < mid_x else "apartments"
+	return "houses"
 
 
 ## A belt of trees just outside the city edge, so it fades into green.

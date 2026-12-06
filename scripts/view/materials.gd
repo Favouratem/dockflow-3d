@@ -68,6 +68,13 @@ static func ground(surface: String, tint := Color.WHITE, scale := 0.12) -> Shade
 	return _cache[key]
 
 
+## Snow lying on every grass ground, 0 (none) to 1 (white).
+static func set_snow(amount: float) -> void:
+	for key: String in _cache:
+		if key.begins_with("ground "):
+			(_cache[key] as ShaderMaterial).set_shader_parameter("snow", amount)
+
+
 ## A textured surface (stone, metal_panel ...) laid in world space, with its normal map.
 static func surface(surface_name: String, tint := Color.WHITE, scale := 0.25) -> StandardMaterial3D:
 	var key := "surface %s %s %.3f" % [surface_name, tint.to_html(), scale]

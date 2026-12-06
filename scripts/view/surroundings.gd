@@ -41,7 +41,7 @@ func build(terminal: TerminalLayout) -> void:
 	var h := layout.height * s
 	var site := site_rect(layout)
 	var yard := _box("Yard", Vector3(site.size.x, 0.2, site.size.y), Vector3(site.get_center().x, -0.11, site.get_center().y), ASPHALT)
-	yard.material_override = Materials.surface("asphalt", Color8(150, 152, 156), 0.25)
+	yard.material_override = Materials.surface("asphalt", Color8(200, 202, 206), 0.25)
 	# Concrete aprons in front of both door walls, where the trucks reverse in.
 	for side in [-1, 1]:
 		var z: float = -12.0 if side < 0 else h + 12.0
@@ -53,6 +53,7 @@ func build(terminal: TerminalLayout) -> void:
 	_office(Vector3(site.position.x + 4.0, 0, h / 2.0))
 	_fence(site, [Vector2(site.position.x, site.position.x + GATE)], [Vector2(site.end.x - GATE, site.end.x)])
 	_trees(site)
+	_hedges(site)
 	_sign("INBOUND\nDELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x + 30.0, 0, site.position.y - VERGE / 2.0))
 	_sign("OUTBOUND\nDISPATCH  →", Color8(190, 30, 36), Vector3(site.end.x - 30.0, 0, site.end.y + VERGE / 2.0))
 
@@ -143,6 +144,21 @@ func _trees(site: Rect2) -> void:
 			add_child(trees)
 			x += 26.0
 			n += 1
+
+
+## Low clipped hedges inside the fence, as round the yard in the reference picture; open at the
+## gates and wherever trucks drive.
+func _hedges(site: Rect2) -> void:
+	var green := Materials.foliage(Color8(60, 128, 52), Color8(96, 160, 60))
+	for z in [site.position.y + 1.0, site.end.y - 1.0]:
+		var north: bool = z < site.get_center().y
+		var from: float = site.position.x + (GATE + 2.0 if north else 1.0)
+		var to: float = site.end.x - (1.0 if north else GATE + 2.0)
+		var hedge := _box("Hedge", Vector3(to - from, 1.1, 1.2), Vector3((from + to) / 2.0, 0.55, z), Color.WHITE)
+		hedge.material_override = green
+	for x in [site.position.x + 1.0, site.end.x - 1.0]:
+		var hedge := _box("Hedge", Vector3(1.2, 1.1, site.size.y - 4.0), Vector3(x, 0.55, site.get_center().y), Color.WHITE)
+		hedge.material_override = green
 
 
 func _sign(text: String, colour: Color, at: Vector3) -> void:

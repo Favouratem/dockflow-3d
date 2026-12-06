@@ -17,6 +17,7 @@ extends Node
 ##   click a forklift, then the charging station (or C): charge or repair it
 ##   click the selected forklift again: it follows the rule again      F  free all forklifts
 ##   click a jammed door: repair it        M or click the MARKET kiosk: the market (1, 2, 3 buy)
+##   click the FIRE STATION while a door burns: call the fire brigade (FireBrigade drives it)
 ##   P / Space pause    1 2 3 speed    D forklift rule    A automatic doors    R restart    Esc menu
 ##   In the tutorial: Enter next step, Tab skip.
 ## demo: the shift that plays behind the menu, automatic, silent and without the HUD.
@@ -36,6 +37,8 @@ var sim: Simulation
 var layout: TerminalLayout
 var terminal: TerminalView
 var traffic: TruckTraffic
+var brigade: FireBrigade  ## the fire and the fire engine
+var weather_view: WeatherView  ## rain and snow
 var sounds: Sounds
 var hud: Hud
 var options := {}  ## the shift being played: difficulty, door, rule, events, seed, tutorial
@@ -133,6 +136,8 @@ func start(shift_options: Dictionary) -> void:
 	clear_selection()
 	message = "Click a waiting truck, then a free IN door" if door == MANUAL else ""
 	traffic.clear()
+	if brigade:
+		brigade.reset()
 	for node in terminal.forklifts:
 		node.queue_free()
 	terminal.forklifts.clear()
@@ -177,6 +182,10 @@ func _process(delta: float) -> void:
 		_acc = 0.0
 	for i in sim.forklifts.size():
 		_pose(i, delta)
+	if brigade:
+		brigade.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
+	if weather_view:
+		weather_view.show_weather(sim.weather)
 	if not sim.notices.is_empty():
 		if not demo:
 			say(sim.notices[-1])
@@ -494,6 +503,10 @@ func _update_door_labels() -> void:
 
 
 func _jam_text(label: Label3D, door: DockDoor) -> void:
+	if door.burning:
+		label.text += "\nFIRE!" + ("  (call the FIRE STATION)" if sim.brigade_called_s < 0 else "  (brigade coming)")
+		label.modulate = Color8(255, 120, 40)
+		return
 	if door.is_jammed:
 		label.text += "\nJAMMED %s  (click: repair %d cr)" % [UiTheme.countdown(door.jammed_until - sim.now), sim.config.door_repair_cost]
 		label.modulate = TAG_COLOURS.empty
@@ -592,6 +605,12 @@ func _click(screen: Vector2) -> void:
 	if selected >= 0 and terminal.station.contains(point) and sim.config.events_enabled:
 		_charge(sim.forklifts[selected])
 		return
+	if sim.config.events_enabled and brigade and brigade.clicked(point, screen, get_viewport().get_camera_3d()):
+		_call_brigade()
+		return
+	if door != null and door.burning:
+		say("%s is on fire! Click the FIRE STATION to call the fire brigade (%d cr)" % [sim.door_name(door), sim.config.fire_call_cost])
+		return
 	if door != null and door.is_jammed:
 		_repair(door)
 		return
@@ -666,6 +685,43 @@ func _repair(door: DockDoor) -> void:
 		sounds.play("dock")
 	else:
 		say("Repairing %s costs %d credits, you have %d" % [door_name, cost, sim.credits])
+
+
+## The FIRE STATION was clicked: call the fire brigade if a door burns.
+func _call_brigade() -> void:
+	clear_selection()
+	if sim.fire_door == null:
+		say("No fire: the fire brigade stays at the station")
+	elif sim.brigade_called_s >= 0:
+		say("The fire engine is on its way to %s" % sim.door_name(sim.fire_door))
+	elif sim.call_fire_brigade():
+		sounds.play("depart")
+	else:
+		say("The fire brigade costs %d credits, you have %d" % [sim.config.fire_call_cost, sim.credits])
+
+
+## The fire, for the HUD's banner and the door label; "" when nothing burns.
+func fire_text() -> String:
+	if sim == null or sim.fire_door == null:
+		return ""
+	var where := sim.door_name(sim.fire_door)
+	if sim.brigade_called_s < 0:
+		return "FIRE at %s!  Click the FIRE STATION to call the brigade (%d cr)" % [where, sim.config.fire_call_cost]
+	if sim.now < sim.brigade_arrives_s:
+		return "FIRE at %s: the fire engine arrives in %s" % [where, UiTheme.countdown(sim.brigade_arrives_s - sim.now)]
+	return "FIRE at %s: the brigade is putting it out (%s)" % [where, UiTheme.countdown(sim.fire_out_s - sim.now)]
+
+
+## The weather and what it does, for the HUD; "" without random events.
+func weather_text() -> String:
+	if sim == null or not sim.config.events_enabled:
+		return ""
+	match sim.weather:
+		Simulation.Weather.RAIN:
+			return "Rain: batteries drain %d%% faster" % (sim.config.rain_battery_drain_pct - 100)
+		Simulation.Weather.SNOW:
+			return "Snow: doors jam %dx as often" % sim.config.snow_door_failure_factor
+	return "Clear sky"
 
 
 ## Sends a forklift to the charging station, paying credits.
@@ -808,6 +864,7 @@ func help_lines() -> PackedStringArray:
 	if cfg.events_enabled:
 		lines.append("Charge %d cr  |  forklift repair %d  |  click jammed door: %d" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
 		lines.append("M or click MARKET: buy speed, forklifts, batteries")
+		lines.append("Fire: click the FIRE STATION (%d cr)  |  rain drains batteries  |  snow jams doors" % cfg.fire_call_cost)
 	lines.append("View: arrows or right-drag, wheel zoom, Q / E turn")
 	return lines
 

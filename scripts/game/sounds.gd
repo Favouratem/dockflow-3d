@@ -14,6 +14,7 @@ const FOR_EVENT := {
 	"DOCKED": "dock", "LOADED": "load", "PALLET_MISSED": "miss", "TRUCK_DEPARTED": "depart",
 	"INBOUND_DOOR_JAMMED": "miss", "OUTBOUND_DOOR_JAMMED": "miss", "FORKLIFT_BROKE_DOWN": "miss",
 	"FORKLIFT_BATTERY_EMPTY": "miss", "FORKLIFT_CHARGED": "load",
+	"FIRE_STARTED": "miss", "FIRE_DAMAGE": "miss", "FIRE_OUT": "dock",
 }
 
 var enabled := true

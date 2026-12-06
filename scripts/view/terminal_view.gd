@@ -47,9 +47,11 @@ func build(terminal: TerminalLayout) -> void:
 	_make_floor()
 	_make_walls()
 	for i in layout.inbound_doors.size():
-		_make_door(layout.inbound_doors[i], -1, INBOUND_BLUE, "IN %d" % (i + 1))
+		_make_door(layout.inbound_doors[i], -1, INBOUND_BLUE, "DELIVERY
+ENTRANCE %d" % (i + 1))
 	for i in layout.outbound_doors.size():
-		_make_door(layout.outbound_doors[i], 1, EXIT_RED, "R%d EXIT" % (i + 1))
+		_make_door(layout.outbound_doors[i], 1, EXIT_RED, "EXIT
+ENTRANCE %d" % (i + 1))
 	for cell in layout.pillars:
 		_make_pillar(cell)
 	for cell in layout.staging_cells:
@@ -78,6 +80,8 @@ func _templates() -> void:
 	_inst.register_box("white_line", Models.material(LINE_WHITE))
 	_inst.register_box("bay_in", Models.material(INBOUND_BLUE))
 	_inst.register_box("bay_out", Models.material(EXIT_RED))
+	_inst.register_box("bay_in_fill", Models.material(Color8(70, 100, 160)))
+	_inst.register_box("bay_out_fill", Models.material(Color8(160, 74, 72)))
 	_inst.register_box("hazard_black", Models.material(Color8(30, 30, 32)))
 	_inst.register_box("concrete", Models.material(Color8(200, 198, 192)))
 
@@ -146,11 +150,12 @@ func _make_door(cell: Vector2i, side: int, sign_colour: Color, text: String) -> 
 	_on_side(door, Vector3(0, 0, side))
 	# The door's sign above it, on the yard side.
 	var outside := layout.cell_to_world(cell) + Vector3(0, WALL_HEIGHT - 1.0, side * 1.3)
-	var panel := _box("Sign", Vector3(DOOR_WIDTH, 1.1, 0.12), outside, sign_colour)
+	var panel := _box("Sign", Vector3(DOOR_WIDTH + 1.0, 1.5, 0.12), outside, sign_colour)
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 96
-	label.pixel_size = 0.008
+	label.line_spacing = -18
+	label.pixel_size = 0.0068
 	label.outline_size = 0
 	label.position = Vector3(0, 0, side * 0.07)
 	label.rotation.y = 0.0 if side == 1 else PI
@@ -161,13 +166,16 @@ func _make_door(cell: Vector2i, side: int, sign_colour: Color, text: String) -> 
 	# Bay markings on the yard, blue for deliveries and red for exits: lane lines guiding the trucks
 	# back in, and an arrow pointing to the door.
 	var bay := "bay_in" if side < 0 else "bay_out"
+	_inst.add_box(bay + "_fill", layout.cell_to_world(cell) + Vector3(0, -0.005, side * 11.0), Vector3(4.4, 0.025, 20.0), 0.0, 0.0, 0.0, false)
 	for dx in [-2.2, 2.2]:
 		_inst.add_box(bay, layout.cell_to_world(cell) + Vector3(dx, 0.0, side * 11.0), Vector3(0.25, 0.03, 20.0), 0.0, 0.0, 0.0, false)
+	# A big white arrow painted in the bay, pointing to the door, as in the reference picture.
 	var arrow := layout.cell_to_world(cell) + Vector3(0, 0.0, side * 16.0)
-	_inst.add_box("line", arrow, Vector3(0.4, 0.035, 4.0), 0.0, 0.0, 0.0, false)
-	for turn in [-0.7, 0.7]:
-		var tip := arrow - Vector3(0, 0, side * 1.6) + Vector3(sign(turn) * 0.6, 0, side * 0.6)
-		_inst.add_box("line", tip, Vector3(0.4, 0.035, 2.0), turn, 0.0, 0.0, false)
+	_inst.add_box("white_line", arrow, Vector3(0.5, 0.035, 4.0), 0.0, 0.0, 0.0, false)
+	var tip := arrow - Vector3(0, 0, side * 2.2)  # the head, at the door end
+	for sx: float in [-1.0, 1.0]:
+		var back := Vector3(sx, 0, side).normalized()
+		_inst.add_box("white_line", tip + back * 0.9, Vector3(0.5, 0.035, 1.8), atan2(back.x, back.z), 0.0, 0.0, false)
 	# Inside: a hatched apron in front of the door, where the forklifts load and unload.
 	var apron := layout.cell_to_world(cell) - Vector3(0, 0, side * TerminalLayout.CELL_SIZE * 0.5)
 	for i in 5:

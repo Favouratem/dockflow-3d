@@ -8,6 +8,7 @@ var position: Vector2i
 var truck: RefCounted = null  ## an InboundTruck or an OutboundTruck
 var busy_s := 0
 var jammed_until := -1  ## a random event: the door will not open until then
+var burning := false  ## a fire (new in 3D): nothing passes until it is out
 
 var is_free: bool:
 	get:
@@ -17,10 +18,15 @@ var is_jammed: bool:
 	get:
 		return jammed_until >= 0
 
+## Jammed or on fire: no pallet passes.
+var blocked: bool:
+	get:
+		return jammed_until >= 0 or burning
+
 ## Free and working: a truck can dock here.
 var available: bool:
 	get:
-		return truck == null and jammed_until < 0
+		return truck == null and jammed_until < 0 and not burning
 
 
 func _init(door_id: int, is_inbound: bool, cell: Vector2i) -> void:

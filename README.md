@@ -7,6 +7,8 @@ in a small town of about 320 m.
 A shift runs from 06:00 to 14:00. Trucks bring pallets to the four delivery doors; each pallet must reach the
 exit door of its route before that route's truck leaves. Forklifts do the carrying, their batteries run down,
 doors jam and forklifts break down. Loaded pallets earn credits, which pay for charging, repairs and the market.
+New in 3D: the weather changes during the shift (rain drains batteries faster, snow jams doors more often),
+and once you have more than 50 credits a dock door can catch fire; click the FIRE STATION to send its fire engine.
 The grade (0 to 3 stars) counts the on-time rate and the trucks still waiting at 14:00, as in the 2D game.
 
 ## Run
@@ -44,6 +46,7 @@ start speed, player name), T the tutorial, Esc quits.
 | Then the charger, or C | Pay and send it to charge (or to repair when broken) |
 | F | Free the selected forklift (all of them when none is selected) |
 | Click a jammed door | Repair it at once |
+| Click the FIRE STATION while a door burns | Call the fire brigade (40 cr): the engine drives over and puts the fire out |
 | M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries |
 | R | Restart the shift |
 | Esc | Back to the menu |
@@ -87,8 +90,10 @@ with the 2D game's columns.
   stacks along the walls that block no cell. Walls that face the camera drop to 1.2 m so the floor stays in view.
 - `scripts/view/surroundings.gd` builds the fenced site: an asphalt truck yard with concrete aprons in front of each door
   wall, gates, car parks, a small office, signs.
-- `scripts/view/world_map.gd` builds the 320 m town around the site: main roads framing it, side streets with zebra
-  crossings, sidewalks and lamps, and a lake in the north-west.
+- `scripts/view/world_map.gd` builds the 320 m town around the site after the reference picture: main roads framing
+  it, side streets with zebra crossings, sidewalks and lamps, the lake north-west with BIZCORP beside it, the MEGA
+  MALL north, the HOSPITAL north-east, the FIRE STATION east, POLICE and a park west, the SCHOOL south-west, houses
+  south and a playground south-east.
 - `scripts/view/landmarks.gd` fills the blocks: the 100 m BIZCORP tower, mega mall, hospital, fire station, police,
   school with sports courts, apartments, suburban houses, parks with fountains, a playground, and on the lake an arched
   bridge, lighthouse island, yachts and a pier. Each is its own function of simple shapes, so a model can replace it later.
@@ -101,6 +106,10 @@ with the 2D game's columns.
 - `shaders/` and `scripts/view/materials.gd`: a facade shader that draws a window grid on every floor of any box
   (glass towers, brick, plain walls), animated lake water, tree crowns that sway and vary in colour, and grass ground
   that hides texture repeats from high above.
+- `scripts/view/fire_brigade.gd` draws the fire (flames, smoke, a flickering light) and the fire engine, which waits
+  at the fire station, drives the streets and the yard gate to the burning door on the simulation's clock, sprays
+  water and drives back. `scripts/view/weather_view.gd` draws rain (the Fab rain-streak texture) and snow round the
+  view, greys or pales the sky, and lets snow settle on the grass (`shaders/ground.gdshader`).
 - `scripts/view/charging_station.gd` builds a compact FORKLIFT CHARGING STATION against the east wall at the 2D
   game's charger cell: canopy and sign, two charging points with charger units, live screens, cables and beacons, a queue box, the
   rules board and a CHARGING OVERVIEW monitor with every forklift's battery.
@@ -128,6 +137,12 @@ The rules are the 2D game's, second for second. What differs:
   and travel penalty. `tools/balance.gd` plays shifts headless to check it: automatic play gets 2 to 3 stars on Easy
   and Normal, and Rush hour is hard, with FIFO failing it, as in the 2D game.
 - One new event, `TRUCK_EMPTY`, tells the view when an emptied inbound truck leaves its door.
+- Weather and fires are new, and come with the random events on their own random numbers (so the 2D game's events
+  happen at the same moments). Clear spells last about an hour, then 20 to 50 minutes of rain (batteries drain
+  75 % faster) or snow (doors jam 3 times as often). While the player has more than `fire_min_credits` (50), a fire
+  breaks out at a dock door about every 90 minutes: nothing passes the door, and every 3 minutes the staged pallet
+  nearest it burns (a miss). Calling the brigade (`call_fire_brigade`, 40 cr) puts it out 4 minutes later plus
+  90 s of spraying; left alone it burns out after 40 minutes. The settings are in `ScenarioConfig`.
 
 `scripts/view/sim_view.gd` runs the simulation and shows it: forklifts drive along the cells they move each second,
 staged pallets stand in their slots coloured by route (as in 2D, a pallet appears in staging when it is unloaded),
@@ -182,7 +197,8 @@ godot --headless --path . --script res://tests/run_tests.gd
 The suites port the 2D game's core tests: `test_simulation.gd` (simulation, forklift control, manual docking),
 `test_entities.gd` (entities, arrivals, KPIs, grading, config, path-finding), `test_strategies.gd` and
 `test_events.gd` (random events, batteries, charging, the market), and `test_game.gd` (settings, high scores,
-the CSV event log, the tutorial's steps, the menu's choices). Checks that compare exact numbers of a Python
+the CSV event log, the tutorial's steps, the menu's choices) and `test_weather_fire.gd` (rain, snow, fires and the
+fire brigade). Checks that compare exact numbers of a Python
 run test the same property instead, since the random numbers differ. `tests/suite.gd` has the shared helpers.
 
 `scripts/view/main.gd` also takes options for check runs; `--screenshot=C:/path/shot.png` saves one frame and quits:
@@ -190,4 +206,9 @@ run test the same property instead, since the random numbers differ. `tests/suit
 ```
 godot --path . -- --menu --screenshot=C:/tmp/menu.png
 godot --path . -- --tutorial=5 --wait=300 --zoom=40 --at=10,12 --turn=1 --screenshot=C:/tmp/step5.png
+godot --path . -- --weather=snow --fire=5 --brigade --wait=280 --zoom=40 --at=11,45 --screenshot=C:/tmp/spray.png
+godot --path . -- --zoom=300 --nohud --screenshot=C:/tmp/town.png
 ```
+
+`--weather=rain|snow` sets the weather for the shift, `--fire=n` sets door n on fire (0-3 the IN doors, 4-7 the
+exits), `--brigade` calls the fire brigade, `--nohud` hides the panels, and `--zoom` may go past the play limit.

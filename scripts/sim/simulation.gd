@@ -9,7 +9,14 @@ extends RefCounted
 ##
 ## events lists what happened, {sim_time_s, event, ...ids}, in time order; the view reads it.
 ## notices holds one-line news for the player; the view drains it.
-## One event is new in 3D: TRUCK_EMPTY, when an emptied inbound truck leaves its door.
+## New in 3D: TRUCK_EMPTY, when an emptied inbound truck leaves its door; the weather (rain drains
+## batteries faster, snow jams doors more often); and fires at the dock doors, which the player
+## puts out by calling the fire brigade (FIRE_STARTED, FIRE_BRIGADE_CALLED, FIRE_DAMAGE, FIRE_OUT,
+## WEATHER_CHANGED). Both come with the random events, on their own random numbers, so the 2D
+## game's events happen at the same moments with them or without.
+
+enum Weather { CLEAR, RAIN, SNOW }
+const WEATHER_NAMES := ["clear", "rain", "snow"]
 
 var config: ScenarioConfig
 var door_strategy: DoorStrategies.Strategy
@@ -33,11 +40,19 @@ var events: Array[Dictionary] = []
 var upgrades := {Market.SPEED: 0, Market.FORKLIFT: 0, Market.BATTERY: 0}
 ## Forklift id -> outbound route the player assigned it to; the others follow dispatch_rule.
 var forklift_routes := {}
+var weather := Weather.CLEAR
+var weather_until := -1  ## when the rain or snow stops
+var fire_door: DockDoor = null  ## the door on fire, or null
+var fire_started_s := -1
+var brigade_called_s := -1  ## -1 until the player calls the fire brigade
+var fires := 0  ## fires this shift
+var fire_losses := 0  ## pallets lost to fires
 
 var _paths: Pathfinder
 var _next_outbound_id := 0
 var _manual_requests: Array = []  ## [truck, door]
 var _event_rng := RandomNumberGenerator.new()
+var _sky_rng := RandomNumberGenerator.new()  ## weather and fires
 
 var finished: bool:
 	get:
@@ -98,6 +113,7 @@ func _init(scenario: ScenarioConfig, doors: DoorStrategies.Strategy = null, rule
 	# Random events use their own generator: arrivals are identical with events on or off.
 	random_events = config.events_enabled
 	_event_rng.seed = config.seed * 7919 + 17
+	_sky_rng.seed = config.seed * 104729 + 31
 
 
 # ----------------------------------------------------------------- public interface
@@ -232,6 +248,114 @@ func is_charging(forklift: Forklift) -> bool:
 ## Battery level from 0 to 1 (1 when batteries are off).
 func level(forklift: Forklift) -> float:
 	return clampf(forklift.battery_s / battery_capacity_s, 0.0, 1.0)
+
+
+# ----------------------------------------------------------------- weather and fires
+
+
+## Battery seconds used per second of work: more in the rain.
+func battery_drain() -> float:
+	return config.rain_battery_drain_pct / 100.0 if weather == Weather.RAIN else 1.0
+
+
+## Starts rain or snow for duration_s, or clears the sky (the random events, and tests).
+func set_weather(kind: Weather, duration_s := 0) -> void:
+	weather = kind
+	weather_until = now + duration_s if kind != Weather.CLEAR else -1
+	_log("WEATHER_CHANGED", {"weather": WEATHER_NAMES[kind]})
+	match kind:
+		Weather.RAIN: notices.append("Rain: forklift batteries drain faster")
+		Weather.SNOW: notices.append("Snow: the dock doors jam more often")
+		_: notices.append("The sky clears")
+
+
+## Sets a dock door on fire (the random events, and tests). Nothing passes the door until the
+## fire is out; the player calls the fire brigade at the fire station.
+func start_fire(door: DockDoor) -> void:
+	if fire_door != null:
+		return
+	fire_door = door
+	door.burning = true
+	fire_started_s = now
+	brigade_called_s = -1
+	fires += 1
+	_log("FIRE_STARTED", {"door_id": door.id, "inbound": door.inbound})
+	notices.append("FIRE at the %s door! Click the FIRE STATION to call the fire brigade (%d cr)" % [door_name(door), config.fire_call_cost])
+
+
+## Pays the fire brigade, whose engine drives from the fire station and puts the fire out.
+## Refused when nothing burns, the brigade is already on its way, or the player cannot pay.
+func call_fire_brigade() -> bool:
+	if fire_door == null or brigade_called_s >= 0 or credits < config.fire_call_cost:
+		return false
+	_spend(config.fire_call_cost)
+	brigade_called_s = now
+	_log("FIRE_BRIGADE_CALLED", {"door_id": fire_door.id})
+	notices.append("Fire brigade on its way (%d cr)" % config.fire_call_cost)
+	return true
+
+
+## When the fire engine reaches the fire: -1 when it has not been called.
+var brigade_arrives_s: int:
+	get:
+		return brigade_called_s + config.fire_response_s if brigade_called_s >= 0 else -1
+
+
+## When the fire will be out: put out by the brigade, or burnt out by itself.
+var fire_out_s: int:
+	get:
+		if fire_door == null:
+			return -1
+		var burnt_out := fire_started_s + config.fire_burnout_s
+		return mini(burnt_out, brigade_arrives_s + config.fire_extinguish_s) if brigade_called_s >= 0 else burnt_out
+
+
+func door_name(door: DockDoor) -> String:
+	return "IN %d" % (door.id + 1) if door.inbound else "EXIT %d" % (door.id + 1)
+
+
+func _weather_events() -> void:
+	if weather == Weather.CLEAR:
+		if _sky_rng.randf() < 1.0 / config.weather_clear_mean_s:
+			var kind := Weather.SNOW if _sky_rng.randi_range(1, 100) <= config.snow_chance_pct else Weather.RAIN
+			set_weather(kind, _sky_rng.randi_range(config.weather_min_s, config.weather_max_s))
+	elif now >= weather_until:
+		set_weather(Weather.CLEAR)
+
+
+## A burning door: every fire_damage_s the staged pallet nearest it is lost; then it goes out.
+func _burn() -> void:
+	if fire_door == null:
+		return
+	if now >= fire_out_s:
+		var put_out := brigade_called_s >= 0 and now >= brigade_arrives_s + config.fire_extinguish_s
+		_log("FIRE_OUT", {"door_id": fire_door.id, "brigade": put_out})
+		notices.append(("The fire brigade put out the fire at %s" if put_out else "The fire at %s burnt out") % door_name(fire_door))
+		fire_door.burning = false
+		fire_door = null
+		fire_started_s = -1
+		brigade_called_s = -1
+		return
+	var spraying := brigade_called_s >= 0 and now >= brigade_arrives_s
+	var burning_for := now - fire_started_s
+	if spraying or burning_for == 0 or burning_for % config.fire_damage_s != 0:
+		return
+	var nearest: Pallet = null
+	var best := INF
+	for pallet in staging.pallets():
+		var d := Vector2(staging.cell_of(pallet) - fire_door.position).length()
+		if d < best:
+			best = d
+			nearest = pallet
+	if nearest != null:
+		for f in forklifts:
+			if f.target == nearest:
+				f.reset()  # it was on its way to that pallet
+		staging.remove(nearest)
+		_miss(nearest)
+		fire_losses += 1
+		_log("FIRE_DAMAGE", {"pallet_id": nearest.id, "door_id": fire_door.id})
+		notices.append("The fire destroyed a pallet near %s" % door_name(fire_door))
 
 
 # ----------------------------------------------------------------- market
@@ -421,8 +545,8 @@ func _unload() -> void:
 		if truck == null:
 			continue
 		door.busy_s += 1
-		if door.is_jammed:
-			continue  # the door will not open: unloading waits
+		if door.blocked:
+			continue  # the door will not open, or burns: unloading waits
 		truck.unload_timer = maxi(0, truck.unload_timer - 1)
 		if truck.unload_timer == 0 and not truck.is_empty and staging.has_space:
 			var pallet := truck.take_pallet()
@@ -480,7 +604,7 @@ func _move_forklifts() -> void:
 		forklift.busy_s += 1
 		kpi.forklift_busy_s += 1
 		if config.events_enabled:
-			forklift.battery_s -= 1
+			forklift.battery_s -= battery_drain()
 			if forklift.flat:
 				_stop(forklift)
 				_log("FORKLIFT_BATTERY_EMPTY", {"forklift_id": forklift.id})
@@ -494,8 +618,8 @@ func _move_forklifts() -> void:
 			forklift.pick_up(pallet, path(forklift.position, drop_cell(pallet.route)), now, config.handling_time_s)
 			_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
 		else:
-			if outbound_doors[forklift.carried.route].is_jammed:
-				continue  # waits at the jammed door, pallet on the forks
+			if outbound_doors[forklift.carried.route].blocked:
+				continue  # waits at the jammed or burning door, pallet on the forks
 			var pallet := forklift.drop()
 			var truck := outbound_truck(pallet.route)
 			truck.load(pallet, now)
@@ -538,7 +662,18 @@ func _miss(pallet: Pallet) -> void:
 func _random_events() -> void:
 	if not random_events:
 		return
-	if _event_rng.randf() < 1.0 / config.door_failure_mtbf_s:
+	_weather_events()
+	if fire_door == null and credits > config.fire_min_credits and _sky_rng.randf() < 1.0 / config.fire_mtbf_s:
+		var doors: Array[DockDoor] = []
+		for d in inbound_doors + outbound_doors:
+			if not d.is_jammed:
+				doors.append(d)
+		if not doors.is_empty():
+			start_fire(doors[_sky_rng.randi_range(0, doors.size() - 1)])
+	var door_mtbf := float(config.door_failure_mtbf_s)
+	if weather == Weather.SNOW:
+		door_mtbf /= config.snow_door_failure_factor
+	if _event_rng.randf() < 1.0 / door_mtbf:
 		var doors: Array[DockDoor] = []
 		for d in inbound_doors + outbound_doors:
 			if not d.is_jammed:
@@ -553,8 +688,9 @@ func _random_events() -> void:
 			break_forklift(working[_event_rng.randi_range(0, working.size() - 1)])
 
 
-## Jammed doors and stopped forklifts fix themselves when their time is up.
+## Jammed doors and stopped forklifts fix themselves when their time is up; fires burn.
 func _recoveries() -> void:
+	_burn()
 	for door in inbound_doors + outbound_doors:
 		if door.jammed_until >= 0 and now >= door.jammed_until:
 			_unjam(door)
