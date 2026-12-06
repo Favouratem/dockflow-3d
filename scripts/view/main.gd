@@ -1,12 +1,19 @@
 extends Node3D
-## Entry scene: builds the world, the site and the terminal, starts the shift, aims the camera.
+## Entry scene: builds the town, the site and the hall, then runs the game as the 2D game does:
+## the main menu (over a live demo shift, with the camera slowly circling), a shift or the
+## tutorial started in place, the results with the high scores, and back to the menu.
 ##
 ## Check runs: `-- --screenshot=C:/path/shot.png` saves one frame and quits. Options before it:
+##   --menu         stay on the menu (otherwise a shift starts at once)
+##   --tutorial=3   start the tutorial at step 3 (1-based)
 ##   --turn=2       turn the view 180 degrees
-##   --zoom=800     metres visible vertically
+##   --zoom=80      metres visible vertically
 ##   --wait=600     let 600 simulated seconds pass first (run fast), then pause
-##   --difficulty=easy, --seed=2, --doors=manual, --rule=fifo   the shift to play
+##   --difficulty=easy, --seed=2, --doors=manual, --rule=fifo, --events=off   the shift to play
 ##   --at=x,z       centre the view on a world point
+
+const PLAY_ZOOM := 58.0
+const MENU_ZOOM := 75.0
 
 @onready var camera_rig: IsoCameraRig = $CameraRig
 @onready var terminal: TerminalView = $Terminal
@@ -16,7 +23,14 @@ extends Node3D
 @onready var city_traffic: CityTraffic = $CityTraffic
 @onready var sim_view: SimView = $Sim
 
-var layout := TerminalLayout.hall()
+var layout := TerminalLayout.new(4, 4, 24)
+var settings := GameSettings.load_from()
+var scores := HighScores.load_from()
+var sounds := Sounds.new()
+var hud := Hud.new()
+var menu := MenuScreen.new()
+var results := ResultsScreen.new()
+var _last_options := {}
 
 
 func _ready() -> void:
@@ -27,13 +41,66 @@ func _ready() -> void:
 	terminal.build(layout)
 	traffic.setup(layout, world)
 	city_traffic.setup(world)
-	sim_view.setup(layout, terminal, traffic)
+	add_child(sounds)
+	_apply_settings()
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	ui.add_child(hud)
+	ui.add_child(results)
+	ui.add_child(menu)
+	menu.settings = settings
+	menu.scores = scores
+	menu.start_pressed.connect(_start)
+	menu.tutorial_pressed.connect(_start_tutorial)
+	menu.quit_pressed.connect(func() -> void: get_tree().quit())
+	menu.settings_saved.connect(_apply_settings)
+	results.back_pressed.connect(_to_menu)
+	results.again_pressed.connect(_again)
+	results.visible = false
+	sim_view.setup(layout, terminal, traffic, sounds, hud)
+	sim_view.shift_over.connect(_on_shift_over)
+	sim_view.menu_requested.connect(_to_menu)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
-	camera_rig.bounds = world.bounds
+	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0)
 	camera_rig.focus(layout.center())
+	var args := OS.get_cmdline_user_args()
+	var direct := {}
+	var stay_on_menu := false
 	var wait := 0.0
-	for arg in OS.get_cmdline_user_args():
+	for arg in args:
+		var value := arg.get_slice("=", 1)
+		if arg.begins_with("--difficulty="):
+			direct.difficulty = value
+		elif arg.begins_with("--seed="):
+			direct.seed = int(value)
+		elif arg.begins_with("--doors="):
+			direct.door = value
+		elif arg.begins_with("--rule="):
+			direct.rule = value
+		elif arg.begins_with("--events="):
+			direct.events = value != "off"
+		elif arg.begins_with("--tutorial="):
+			direct.tutorial_step = int(value) - 1
+		elif arg == "--menu":
+			stay_on_menu = true
+	var screenshot := false
+	for arg in args:
+		screenshot = screenshot or arg.begins_with("--screenshot=")
+	if stay_on_menu or (direct.is_empty() and not screenshot):
+		_to_menu()
+	elif direct.has("tutorial_step"):
+		_start_tutorial(menu.choices())
+		for i in direct.tutorial_step:
+			sim_view.tutorial.index += 1
+			var enter: String = sim_view.tutorial.step().get("enter", "")
+			if enter != "":
+				sim_view.tutorial.call(enter)
+	else:
+		var options := {"difficulty": "normal", "door": "greedy", "rule": "edd", "events": true}
+		options.merge(direct, true)
+		_start(options)
+	for arg in args:
 		if arg.begins_with("--turn="):
 			camera_rig.turn(int(arg.trim_prefix("--turn=")))
 		elif arg.begins_with("--zoom="):
@@ -47,16 +114,79 @@ func _ready() -> void:
 			_screenshot(arg.trim_prefix("--screenshot="), wait)
 
 
+# ------------------------------------------------------------------ the game's screens
+
+
+func _to_menu() -> void:
+	sim_view.leave()
+	results.visible = false
+	menu.visible = true
+	menu.show_page("main")
+	sim_view.start({"difficulty": "normal", "door": "greedy", "rule": "edd", "events": false, "demo": true})
+	camera_rig.focus(layout.center())
+	camera_rig.set_zoom(MENU_ZOOM)
+	camera_rig.orbit_speed = 5.0
+
+
+func _start(options: Dictionary) -> void:
+	options = options.duplicate()
+	options.speed = settings.speed
+	_last_options = options
+	_play(options)
+
+
+## The 2D game's tutorial setup: Easy, manual doors, FIFO, random events (held back), seed 7, 1x.
+func _start_tutorial(_choices: Dictionary) -> void:
+	_last_options = {"difficulty": "easy", "door": "manual", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1}
+	_play(_last_options)
+
+
+func _play(options: Dictionary) -> void:
+	menu.visible = false
+	results.visible = false
+	camera_rig.stop_orbit()
+	camera_rig.focus(layout.center())
+	camera_rig.set_zoom(PLAY_ZOOM)
+	sim_view.start(options)
+
+
+func _again() -> void:
+	results.visible = false
+	sim_view.restart()
+
+
+func _on_shift_over(summary: Dictionary) -> void:
+	var rank := -2
+	if summary.record:
+		rank = scores.add({
+			"name": settings.player_name, "score": float(summary.results.score), "difficulty": summary.difficulty,
+			"on_time_rate_pct": float(summary.results.on_time_rate_pct), "date": Time.get_date_string_from_system(),
+		})
+		if rank >= 0:
+			sounds.play("depart")
+	results.show_results(summary, scores, rank)
+	results.visible = true
+
+
+func _apply_settings() -> void:
+	sounds.enabled = settings.sound_enabled
+	sounds.volume = settings.volume
+
+
+# ------------------------------------------------------------------ check runs
+
+
 func _screenshot(path: String, wait: float) -> void:
 	camera_rig.set_process_unhandled_input(false)  # the window is on screen: ignore stray mouse/keys
-	camera_rig.set_process(false)
+	if not menu.visible:
+		camera_rig.set_process(false)
 	if wait > 0.0:
 		var fast := maxf(60.0, wait / 60.0)  # the simulation (and its trucks) run fast: a minute at most
 		sim_view.speed_override = fast
 		city_traffic.time_scale = 10.0
 		await get_tree().create_timer(wait / fast).timeout
 		sim_view.speed_override = 0.0
-		sim_view.paused = true  # a still frame of the moment
+		sim_view.frozen = not menu.visible  # a still frame of the moment
 		city_traffic.time_scale = 1.0
 	await get_tree().create_timer(2.0).timeout  # let shaders compile, so fps is a steady reading
 	for i in 30:

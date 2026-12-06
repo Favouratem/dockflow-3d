@@ -1,7 +1,7 @@
 class_name Surroundings
 extends Node3D
 ## The terminal site around the building, after the reference picture: the fenced truck yard,
-## a staff car park and office, trees and big direction signs.
+## a staff car park and the office, trees and big direction signs.
 ## The roads, city and land beyond the fence belong to WorldMap.
 ## Only scenery: nothing here takes part in the simulation.
 
@@ -40,10 +40,17 @@ func build(terminal: TerminalLayout) -> void:
 	var w := layout.width * s
 	var h := layout.height * s
 	var site := site_rect(layout)
-	_box("Yard", Vector3(site.size.x, 0.2, site.size.y), Vector3(site.get_center().x, -0.11, site.get_center().y), ASPHALT)
-	_car_park(Rect2(site.position.x + 2.0, 10.0, 13.0, h - 20.0))
-	_car_park(Rect2(site.position.x + 15.0, 10.0, 13.0, h - 20.0))
-	_office(Vector3(w + 4.0, 0, h / 2.0))
+	var yard := _box("Yard", Vector3(site.size.x, 0.2, site.size.y), Vector3(site.get_center().x, -0.11, site.get_center().y), ASPHALT)
+	yard.material_override = Materials.surface("asphalt", Color8(150, 152, 156), 0.25)
+	# Concrete aprons in front of both door walls, where the trucks reverse in.
+	for side in [-1, 1]:
+		var z: float = -12.0 if side < 0 else h + 12.0
+		var apron := _box("Apron", Vector3(w + 8.0, 0.2, 24.0), Vector3(w / 2.0, -0.09, z), Color8(200, 198, 192))
+		apron.material_override = Materials.surface("yard_concrete", Color.WHITE, 0.2)
+	# Staff parking east of the hall, low enough not to hide the charging station; the office west.
+	_car_park(Rect2(w + 6.0, 6.0, 13.0, h - 12.0))
+	_car_park(Rect2(w + 19.0, 6.0, 13.0, h - 12.0))
+	_office(Vector3(site.position.x + 4.0, 0, h / 2.0))
 	_fence(site, [Vector2(site.position.x, site.position.x + GATE)], [Vector2(site.end.x - GATE, site.end.x)])
 	_trees(site)
 	_sign("INBOUND\nDELIVERY  →", Color8(28, 78, 170), Vector3(site.position.x + 30.0, 0, site.position.y - VERGE / 2.0))
@@ -67,18 +74,18 @@ func _car_park(area: Rect2) -> void:
 		add_child(car)
 
 
-## The front office on the east side: glass entrance and the WAREHOUSE sign.
+## The front office on the west side, its glass entrance and WAREHOUSE sign facing the hall.
 func _office(at: Vector3) -> void:
-	_box("Office", Vector3(20.0, 9.0, 40.0), at + Vector3(10.0, 4.5, 0), Color8(96, 100, 110))
-	_box("OfficeGlass", Vector3(0.2, 6.0, 26.0), at + Vector3(20.05, 3.5, 0), GLASS)
-	_box("OfficeRoofTrim", Vector3(20.6, 0.6, 40.6), at + Vector3(10.0, 9.3, 0), Color8(60, 62, 70))
-	_box("Canopy", Vector3(4.0, 0.3, 14.0), at + Vector3(22.0, 4.2, 0), Color8(60, 62, 70))
+	_box("Office", Vector3(12.0, 7.0, 20.0), at + Vector3(6.0, 3.5, 0), Color8(96, 100, 110))
+	_box("OfficeGlass", Vector3(0.2, 4.5, 13.0), at + Vector3(12.05, 2.8, 0), GLASS)
+	_box("OfficeRoofTrim", Vector3(12.6, 0.5, 20.6), at + Vector3(6.0, 7.2, 0), Color8(60, 62, 70))
+	_box("Canopy", Vector3(3.0, 0.25, 8.0), at + Vector3(13.5, 3.4, 0), Color8(60, 62, 70))
 	var label := Label3D.new()
 	label.text = "WAREHOUSE"
 	label.font_size = 160
-	label.pixel_size = 0.02
+	label.pixel_size = 0.012
 	label.outline_size = 0
-	label.position = at + Vector3(20.2, 7.6, 0)
+	label.position = at + Vector3(12.2, 5.9, 0)
 	label.rotation.y = PI / 2.0
 	add_child(label)
 

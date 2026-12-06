@@ -4,11 +4,6 @@ extends RefCounted
 ## All times are simulated seconds. errors() lists what is wrong (the 2D game raises ValueError).
 
 const DIFFICULTIES := ["easy", "normal", "rush_hour"]
-## The 3D game's fleets. The hall's trips are about twice as long as the 2D game's, so Easy and
-## Normal get twice the 2D fleet; Rush hour gets as many as Normal. Checked with tools/balance.gd:
-## automatic play gets 2 stars on Easy and Normal, and on Rush hour FIFO fails while greedy + EDD
-## mostly passes with 1 star, as in the 2D game.
-const GAME_FORKLIFTS := {"easy": 8, "normal": 6, "rush_hour": 6}
 
 var seed := 1
 var shift_seconds := 8 * 3600
@@ -46,11 +41,9 @@ var extra_forklift_cost := 100
 var max_extra_forklifts := 2
 var battery_upgrade_cost := 50
 var battery_upgrade_pct := 50
-## 3D only: cells per 100 s of driving before upgrades. The 2D game drives 1 cell (2 m) a second;
-## the 3D hall is ten times larger, so its forklifts drive 5 m/s (250).
+## Cells per 100 s of driving before upgrades: the 2D game's forklifts drive 1 cell (2 m) a second.
 var forklift_speed_pct := 100
-## Score points lost per metre driven. The 2D game's 0.1 suits its small floor; the 3D hall's trips
-## are about ten times longer, so its game uses 0.01.
+## Score points lost per metre driven, as in the 2D game.
 var travel_penalty_per_m := 0.1
 
 ## Each outbound door serves exactly one destination route.
@@ -83,14 +76,11 @@ static func preset(difficulty: String, seed_value := 1) -> ScenarioConfig:
 	return c
 
 
-## The 3D game: a preset on the big hall, with events, batteries and the market on.
-static func game(difficulty: String, seed_value := 1) -> ScenarioConfig:
+## The 3D game: a 2D difficulty preset, with random events (batteries, breakdowns, jams, credits
+## and the market) on or off as chosen in the menu.
+static func game(difficulty: String, seed_value := 1, events := true) -> ScenarioConfig:
 	var c := preset(difficulty, seed_value)
-	c.events_enabled = true
-	c.staging_slots = 72
-	c.forklift_speed_pct = 250
-	c.travel_penalty_per_m = 0.01
-	c.forklifts = GAME_FORKLIFTS[difficulty]
+	c.events_enabled = events
 	return c
 
 

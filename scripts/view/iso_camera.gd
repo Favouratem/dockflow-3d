@@ -2,20 +2,22 @@ class_name IsoCameraRig
 extends Node3D
 ## Isometric camera: an orthographic Camera3D on a pivot that turns in 90 degree steps.
 ##   Q / E          rotate the view
-##   mouse wheel    zoom, from one forklift up to the whole 1 km city
-##   W A S D        pan (relative to the view)
-##   middle drag    pan
+##   mouse wheel    zoom, from one forklift out to the hall and both truck yards
+##   arrow keys     pan (relative to the view); the letters are the 2D game's controls
+##   middle / right drag   pan
 ##   Home           back to the terminal
+## While orbit_speed is not 0 (behind the menu) the view circles slowly and ignores the player.
 
 @export var pitch_degrees := -40.0  ## -35.264 is true isometric; a little steeper shows more floor.
-@export var zoom := 280.0  ## Orthographic size: metres visible vertically.
-@export var min_zoom := 10.0
-@export var max_zoom := 1300.0  ## enough to see the whole 1 km city at once
+@export var zoom := 60.0  ## Orthographic size: metres visible vertically.
+@export var min_zoom := 8.0
+@export var max_zoom := 110.0  ## the hall and both truck yards, never the whole town
 @export var zoom_step := 1.15
 @export var pan_speed := 24.0  ## Metres per second at zoom 34.
 @export var turn_speed := 8.0
 @export var sun: DirectionalLight3D  ## its shadow distance follows the zoom
 @export var bounds := Rect2()  ## pan limit in world X/Z (empty = no limit)
+@export var orbit_speed := 0.0  ## degrees per second; the menu's slow circle
 
 @onready var camera: Camera3D = $Camera3D
 
@@ -64,17 +66,20 @@ func _place_camera() -> void:
 
 
 func _process(delta: float) -> void:
+	if orbit_speed != 0.0:
+		_yaw_target += orbit_speed * delta
+		_yaw = _yaw_target
 	_yaw = lerpf(_yaw, _yaw_target, clampf(turn_speed * delta, 0.0, 1.0))
 	var pan := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W):
+	if Input.is_key_pressed(KEY_UP):
 		pan.y -= 1.0
-	if Input.is_key_pressed(KEY_S):
+	if Input.is_key_pressed(KEY_DOWN):
 		pan.y += 1.0
-	if Input.is_key_pressed(KEY_A):
+	if Input.is_key_pressed(KEY_LEFT):
 		pan.x -= 1.0
-	if Input.is_key_pressed(KEY_D):
+	if Input.is_key_pressed(KEY_RIGHT):
 		pan.x += 1.0
-	if pan != Vector2.ZERO:
+	if pan != Vector2.ZERO and orbit_speed == 0.0:
 		_pan(pan.normalized() * pan_speed * (camera.size / 34.0) * delta)
 	camera.size = exp(lerpf(log(camera.size), log(zoom), clampf(10.0 * delta, 0.0, 1.0)))
 	_place_camera()
@@ -91,13 +96,21 @@ func _pan(amount: Vector2) -> void:
 		position.z = clampf(position.z, bounds.position.y, bounds.end.y)
 
 
+## Ends the menu's circle on the nearest quarter turn.
+func stop_orbit() -> void:
+	orbit_speed = 0.0
+	_yaw_target = roundf((_yaw - 45.0) / 90.0) * 90.0 + 45.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if orbit_speed != 0.0:
+		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			zoom = clampf(zoom / zoom_step, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
 			zoom = clampf(zoom * zoom_step, min_zoom, max_zoom)
-		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+		elif event.button_index == MOUSE_BUTTON_MIDDLE or event.button_index == MOUSE_BUTTON_RIGHT:
 			_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging:
 		var metres_per_pixel := camera.size / get_viewport().get_visible_rect().size.y

@@ -1,9 +1,14 @@
 class_name TerminalView
 extends Node3D
-## Builds the hall from a TerminalLayout (see TerminalLayout.hall()) with the Fab models.
-## Grid x is world X and grid y is world Z; one cell is TerminalLayout.CELL_SIZE metres.
-## Inbound doors are on the y = 0 wall (north), outbound doors on the far wall (south).
-## The roof is left off so the camera sees in. Repeated things (racking, stock, slots) are batched.
+## Builds the hall from a TerminalLayout: the 2D game's floor plan (30 x 32 m), dressed with the Fab
+## models and a Fab concrete floor. Grid x is world X and grid y is world Z; one cell is
+## TerminalLayout.CELL_SIZE metres. Inbound doors are in the y = 0 wall (north), outbound doors in
+## the far wall (south). The roof is left off so the camera sees in, and the walls on the camera's
+## side drop to knee height (an isometric cutaway), so the whole floor shows from every side.
+##
+## Everything here stands where the 2D game has it: doors, pillars, staging slots, forklift homes,
+## the charger and the market. The extra dressing (painted lines, racks of spare stock, hand trucks,
+## extinguishers, lights) stands against the walls, outside every cell forklifts drive on.
 
 ## Route colours, matched to the truck colours of the trucks pack.
 const ROUTES := [
@@ -14,25 +19,21 @@ const ROUTES := [
 ]
 const INBOUND_BLUE := Color8(28, 78, 170)
 const EXIT_RED := Color8(190, 30, 36)
-const FLOOR := Color8(176, 170, 160)
+const FLOOR_TINT := Color8(228, 226, 222)
 const LINE_YELLOW := Color8(240, 196, 40)
-const RACK_BLUE := Color8(36, 72, 168)
-const BEAM_ORANGE := Color8(226, 96, 36)
-const CHARGER := Color8(70, 200, 110)
-const MARKET := Color8(250, 150, 30)
-const WALL_HEIGHT := 10.0
-const ZONE_TINTS := {
-	"GOODS RECEIVING": Color8(150, 170, 200), "QUALITY CONTROL": Color8(150, 196, 150),
-	"STORAGE": Color8(170, 166, 158), "STORAGE ": Color8(170, 166, 158), "SORTING": Color8(206, 190, 140),
-	"PACKING": Color8(210, 170, 130), "GOODS DISPATCH": Color8(206, 156, 150),
-}
-const SHELF_LEVELS := [0.0, 2.2, 4.2, 6.2]  ## floor and beam tops of the shelf model
+const LINE_WHITE := Color8(236, 236, 230)
+const MARKET := Color8(150, 90, 200)  ## the 2D game's purple MARKET tile
+const WALL_HEIGHT := 6.0
+const DOOR_WIDTH := 4.2
+const CUT_HEIGHT := 1.2  ## a wall on the camera's side is cut down to this
 
 var layout: TerminalLayout
 var forklifts: Array[Node3D] = []
 var station: ChargingStation
 var _inst := Instancer.new(100.0)
 var _rng := RandomNumberGenerator.new()
+## outward normal (Vector3) -> the wall pieces, doors and signs on that side, cut away together
+var _sides := {}
 
 
 func build(terminal: TerminalLayout) -> void:
@@ -40,26 +41,25 @@ func build(terminal: TerminalLayout) -> void:
 	for child in get_children():
 		child.queue_free()
 	forklifts.clear()
+	_sides.clear()
 	_rng.seed = 11
 	_templates()
 	_make_floor()
 	_make_walls()
 	for i in layout.inbound_doors.size():
-		_make_door(layout.inbound_doors[i], -1, INBOUND_BLUE, "DELIVERY ENTRANCE %d" % (i + 1))
+		_make_door(layout.inbound_doors[i], -1, INBOUND_BLUE, "IN %d" % (i + 1))
 	for i in layout.outbound_doors.size():
-		_make_door(layout.outbound_doors[i], 1, EXIT_RED, "EXIT ENTRANCE %d" % (i + 1))
-	for row in layout.rack_rows:
-		_make_rack_row(row)
-	for r in layout.conveyors:
-		_make_conveyor(r)
-	for r in layout.benches:
-		_make_bench(r)
-	for cell in layout.stations:
-		_make_station(cell)
-	for i in layout.staging_cells.size():
-		_make_staging(layout.staging_cells[i], i)
-	_make_charger(layout.charger_cell)
+		_make_door(layout.outbound_doors[i], 1, EXIT_RED, "R%d EXIT" % (i + 1))
+	for cell in layout.pillars:
+		_make_pillar(cell)
+	for cell in layout.staging_cells:
+		_make_staging(cell)
+	for cell in layout.forklift_homes:
+		if cell != layout.charger_cell:
+			_make_home(cell)
+	_make_charger()
 	_make_market(layout.market_cell)
+	_dress_walls()
 	_inst.build(self)
 
 
@@ -70,50 +70,35 @@ static func dock_point(terminal: TerminalLayout, door: Vector2i, side: int) -> V
 
 
 func _templates() -> void:
-	_inst.register("shelf", Models.warehouse("shelf.fbx", RACK_BLUE))
 	_inst.register("pallet", Models.warehouse("pallet.fbx", Models.WOOD))
 	_inst.register("box", Models.warehouse("box4.fbx", Models.CARDBOARD))
 	_inst.register("box_small", Models.warehouse("box1.fbx", Models.CARDBOARD.darkened(0.1)))
+	_inst.register("shelf", Models.warehouse("shelf.fbx", Color8(36, 72, 168)))
 	_inst.register_box("line", Models.material(LINE_YELLOW))
+	_inst.register_box("white_line", Models.material(LINE_WHITE))
 	_inst.register_box("bay_in", Models.material(INBOUND_BLUE))
 	_inst.register_box("bay_out", Models.material(EXIT_RED))
-	_inst.register_box("beam", Models.material(BEAM_ORANGE))
-	_inst.register_box("belt", Models.material(Color8(40, 42, 46)))
-	_inst.register_box("frame", Models.material(Models.STEEL))
-	_inst.register_box("bench", Models.material(Color8(120, 130, 140)))
-	_inst.register_box("booth", Models.material(Color8(230, 230, 226)))
-	_inst.register_box("screen", Models.material(Color8(30, 40, 60)))
-	var worker := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.3
-	capsule.height = 1.75
-	worker.mesh = capsule
-	worker.material_override = Models.material(Color8(255, 140, 20))  # hi-vis vest
-	worker.position.y = 0.875
-	var holder := Node3D.new()
-	holder.add_child(worker)
-	_inst.register("worker", holder)
+	_inst.register_box("hazard_black", Models.material(Color8(30, 30, 32)))
+	_inst.register_box("concrete", Models.material(Color8(200, 198, 192)))
+
+
+# ------------------------------------------------------------------ floor and walls
 
 
 func _make_floor() -> void:
 	var s := TerminalLayout.CELL_SIZE
-	_box("Floor", Vector3(layout.width * s, 0.2, layout.height * s), layout.center() + Vector3(0, -0.1, 0), FLOOR)
-	for zone_name: String in layout.zones:
-		var r: Rect2i = layout.zones[zone_name]
-		var at := Vector3((r.position.x + r.size.x / 2.0) * s, 0.005, (r.position.y + r.size.y / 2.0) * s)
-		var lift := 0.01 if zone_name == "QUALITY CONTROL" or zone_name == "PACKING" else 0.005
-		_box("Zone", Vector3(r.size.x * s, 0.01, r.size.y * s), at + Vector3(0, lift - 0.005, 0), ZONE_TINTS[zone_name])
-		var free := _label_space(zone_name, r)
-		var label_at := Vector3((free.position.x + free.size.x / 2.0) * s, 0.035, (free.position.y + free.size.y / 2.0) * s)
-		_floor_label(zone_name.strip_edges(), label_at, free.size.x * s, free.size.y * s)
-	# Main aisles: yellow edge lines, the forklifts' dedicated circulation.
-	for y in [16, 20, 90, 94]:
-		_inst.add_box("line", Vector3(layout.width * s / 2.0, 0.0, y * s), Vector3((layout.width - 2) * s, 0.03, 0.2), 0.0, 0.0, 0.0, false)
-	for x in [57, 92]:
-		_inst.add_box("line", Vector3(x * s, 0.0, 55.0 * s), Vector3(0.2, 0.03, 70.0 * s), 0.0, 0.0, 0.0, false)
+	var floor := _box("Floor", Vector3(layout.width * s, 0.2, layout.height * s), layout.center() + Vector3(0, -0.1, 0), FLOOR_TINT)
+	floor.material_override = Materials.surface("hall_floor", FLOOR_TINT, 0.125)
+	# The forklift lanes: white lines along the door rows, yellow lines down each side.
+	var w := layout.width * s
+	var h := layout.height * s
+	for z in [3.0 * s, (layout.height - 3) * s]:
+		_inst.add_box("white_line", Vector3(w / 2.0, 0.0, z), Vector3(w - 2.0 * s - 0.4, 0.02, 0.12), 0.0, 0.0, 0.0, false)
+	for x in [s + 0.15, w - s - 0.15]:
+		_inst.add_box("line", Vector3(x, 0.0, h / 2.0), Vector3(0.15, 0.02, h - 2.0 * s), 0.0, 0.0, 0.0, false)
 
 
-## Outer walls on the border cells: plain wall pieces between doors, a garage door at each door.
+## Outer walls on the border cells: plain wall pieces between doors, a gap at each door.
 func _make_walls() -> void:
 	var s := TerminalLayout.CELL_SIZE
 	var w := layout.width * s
@@ -124,8 +109,8 @@ func _make_walls() -> void:
 		var start := 0.0
 		for door in doors:
 			var centre := (door.x + 0.5) * s
-			_wall_segment(Vector3(start, 0, z), Vector3(centre - 5.0, 0, z))
-			start = centre + 5.0
+			_wall_segment(Vector3(start, 0, z), Vector3(centre - DOOR_WIDTH / 2.0, 0, z))
+			start = centre + DOOR_WIDTH / 2.0
 		_wall_segment(Vector3(start, 0, z), Vector3(w, 0, z))
 	for x in [s / 2.0, w - s / 2.0]:
 		_wall_segment(Vector3(x, 0, s), Vector3(x, 0, h - s), true)
@@ -133,7 +118,7 @@ func _make_walls() -> void:
 
 func _wall_segment(from: Vector3, to: Vector3, windows := false) -> void:
 	var length := from.distance_to(to)
-	var pieces := maxi(1, roundi(length / 10.0))
+	var pieces := maxi(1, roundi(length / 6.0))
 	for i in pieces:
 		var a := from.lerp(to, float(i) / pieces)
 		var b := from.lerp(to, float(i + 1) / pieces)
@@ -147,99 +132,177 @@ func _wall_segment(from: Vector3, to: Vector3, windows := false) -> void:
 		if absf(to.x - from.x) < 0.01:
 			piece.rotation.y = PI / 2.0
 		add_child(piece)
+		_on_side(piece, _outward(piece.position))
 
 
 ## side: -1 for the inbound wall, 1 for the outbound wall.
 func _make_door(cell: Vector2i, side: int, sign_colour: Color, text: String) -> void:
 	var door := Models.warehouse("garagedoor.fbx", Models.CONCRETE, {"gate": Models.STEEL})
-	door.scale = Vector3(1.0, WALL_HEIGHT / 11.0, 1.0)
+	var width := Models.bounds(door).size.x
+	door.scale = Vector3(DOOR_WIDTH / width if width > 0.1 else 0.42, WALL_HEIGHT / 11.0, 1.0)
 	door.position = layout.cell_to_world(cell)
 	door.rotation.y = 0.0 if side == 1 else PI
 	add_child(door)
-	var outside := layout.cell_to_world(cell) + Vector3(0, WALL_HEIGHT - 1.4, side * 1.4)
-	var panel := _box("Sign", Vector3(9.0, 2.2, 0.15), outside, sign_colour)
+	_on_side(door, Vector3(0, 0, side))
+	# The door's sign above it, on the yard side.
+	var outside := layout.cell_to_world(cell) + Vector3(0, WALL_HEIGHT - 1.0, side * 1.3)
+	var panel := _box("Sign", Vector3(DOOR_WIDTH, 1.1, 0.12), outside, sign_colour)
 	var label := Label3D.new()
 	label.text = text
 	label.font_size = 96
-	label.pixel_size = 0.012
+	label.pixel_size = 0.008
 	label.outline_size = 0
-	label.position = Vector3(0, 0, side * 0.09)
+	label.position = Vector3(0, 0, side * 0.07)
 	label.rotation.y = 0.0 if side == 1 else PI
 	panel.add_child(label)
-	for dx in [-3.6, 3.6]:
-		_box("Bollard", Vector3(0.35, 1.1, 0.35), layout.cell_to_world(cell) + Vector3(dx, 0.55, side * 1.8), LINE_YELLOW)
-	# Bay markings on the yard, blue for deliveries and red for exits as in the reference:
-	# lane lines guiding the trucks back in, and an arrow pointing to the door.
+	_on_side(panel, Vector3(0, 0, side), true)
+	for dx in [-DOOR_WIDTH / 2.0 - 0.3, DOOR_WIDTH / 2.0 + 0.3]:
+		_box("Bollard", Vector3(0.3, 1.1, 0.3), layout.cell_to_world(cell) + Vector3(dx, 0.55, side * 1.6), LINE_YELLOW)
+	# Bay markings on the yard, blue for deliveries and red for exits: lane lines guiding the trucks
+	# back in, and an arrow pointing to the door.
 	var bay := "bay_in" if side < 0 else "bay_out"
-	for dx in [-2.6, 2.6]:
-		var line_at := layout.cell_to_world(cell) + Vector3(dx, 0.0, side * 11.0)
-		_inst.add_box(bay, line_at, Vector3(0.3, 0.03, 20.0), 0.0, 0.0, 0.0, false)
+	for dx in [-2.2, 2.2]:
+		_inst.add_box(bay, layout.cell_to_world(cell) + Vector3(dx, 0.0, side * 11.0), Vector3(0.25, 0.03, 20.0), 0.0, 0.0, 0.0, false)
 	var arrow := layout.cell_to_world(cell) + Vector3(0, 0.0, side * 16.0)
-	_inst.add_box("line", arrow, Vector3(0.5, 0.035, 5.0), 0.0, 0.0, 0.0, false)
+	_inst.add_box("line", arrow, Vector3(0.4, 0.035, 4.0), 0.0, 0.0, 0.0, false)
 	for turn in [-0.7, 0.7]:
-		var tip := arrow - Vector3(0, 0, side * 2.0) + Vector3(sign(turn) * 0.75, 0, side * 0.75)
-		_inst.add_box("line", tip, Vector3(0.5, 0.035, 2.4), turn, 0.0, 0.0, false)
+		var tip := arrow - Vector3(0, 0, side * 1.6) + Vector3(sign(turn) * 0.6, 0, side * 0.6)
+		_inst.add_box("line", tip, Vector3(0.4, 0.035, 2.0), turn, 0.0, 0.0, false)
+	# Inside: a hatched apron in front of the door, where the forklifts load and unload.
+	var apron := layout.cell_to_world(cell) - Vector3(0, 0, side * TerminalLayout.CELL_SIZE * 0.5)
+	for i in 5:
+		_inst.add_box(bay, apron + Vector3(-1.6 + i * 0.8, 0.0, 0), Vector3(0.22, 0.02, 1.2), 0.6, 0.0, 0.0, false)
 
 
-## A run of pallet racking: 4 m bays, stock on four levels, beams in orange.
-func _make_rack_row(row: Dictionary) -> void:
-	var s := TerminalLayout.CELL_SIZE
-	var y: int = row.y
-	var x: int = row.from
-	while x + 1 <= row.to:
-		var centre := Vector3((x + 1) * s, 0.0, (y + 0.5) * s)
-		_inst.add("shelf", Transform3D(Basis.IDENTITY, centre))
-		for level: float in SHELF_LEVELS:
-			if level > 0.0:
-				_inst.add_box("beam", centre + Vector3(0, level - 0.12, row.faces * 0.78), Vector3(4.0, 0.12, 0.08), 0.0, 0.0, 600.0, false)
-			for slot in [-1.0, 1.0]:
-				if _rng.randf() < 0.25:
-					continue  # an empty pallet place
-				var at := centre + Vector3(slot * 1.0, level, 0)
-				_inst.add("pallet", Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.8), at), 0.0, 900.0, false)
-				var box := "box" if _rng.randf() < 0.7 else "box_small"
-				var scale := 0.62 if box == "box" else 0.9
-				_inst.add(box, Transform3D(Basis(Vector3.UP, (PI / 2.0) * _rng.randi_range(0, 1)).scaled(Vector3.ONE * scale), at + Vector3(0, 0.12, 0)), 0.0, 900.0, level == 0.0)
-		x += 2
-
-
-func _make_conveyor(r: Rect2i) -> void:
-	var s := TerminalLayout.CELL_SIZE
-	var at := Vector3((r.position.x + r.size.x / 2.0) * s, 0.0, (r.position.y + r.size.y / 2.0) * s)
-	var size := Vector3(r.size.x * s * 0.6, 0.0, r.size.y * s)
-	_inst.add_box("frame", at, Vector3(size.x, 0.8, size.z))
-	_inst.add_box("belt", at + Vector3(0, 0.8, 0), Vector3(size.x * 0.9, 0.06, size.z))
-	var z := r.position.y * s + 2.0
-	while z < r.end.y * s - 1.0:
-		if _rng.randf() < 0.5:
-			_inst.add("box_small", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3.ONE * 0.6), Vector3(at.x, 0.86, z)), 0.0, 900.0)
-		z += 3.0
-
-
-## A packing station or QC table, with a screen and a worker on the aisle side.
-func _make_bench(r: Rect2i) -> void:
-	var s := TerminalLayout.CELL_SIZE
-	var at := Vector3((r.position.x + r.size.x / 2.0) * s, 0.0, (r.position.y + r.size.y / 2.0) * s)
-	_inst.add_box("bench", at, Vector3(r.size.x * s * 0.9, 0.9, s * 0.7))
-	_inst.add_box("screen", at + Vector3(-r.size.x * s * 0.25, 0.9, -0.3), Vector3(0.6, 0.45, 0.05))
-	_inst.add("box_small", Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.5), at + Vector3(r.size.x * s * 0.2, 0.9, 0)))
-	_inst.add("worker", Transform3D(Basis.IDENTITY, at + Vector3(0, 0, s * 0.75)), 0.0, 900.0)
-
-
-func _make_station(cell: Vector2i) -> void:
+## A roof column: concrete, with a yellow and black guard at the foot (the 2D game's pillars).
+func _make_pillar(cell: Vector2i) -> void:
 	var at := layout.cell_to_world(cell)
-	_inst.add_box("booth", at, Vector3(1.8, 2.4, 1.8))
-	_inst.add_box("screen", at + Vector3(0, 1.0, 0.92), Vector3(1.4, 0.8, 0.04))
-	_inst.add("worker", Transform3D(Basis.IDENTITY, at + Vector3(0.0, 0, 1.6)), 0.0, 900.0)
+	_inst.add_box("concrete", at, Vector3(0.7, WALL_HEIGHT, 0.7))
+	for band in 4:
+		_inst.add_box("line" if band % 2 == 0 else "hazard_black", at + Vector3(0, band * 0.3, 0), Vector3(0.9, 0.3, 0.9))
+	for edge in [Vector3(0, 0, -0.95), Vector3(0, 0, 0.95)]:
+		_inst.add_box("line", at + edge, Vector3(1.9, 0.02, 0.1), 0.0, 0.0, 0.0, false)
+	for edge in [Vector3(-0.95, 0, 0), Vector3(0.95, 0, 0)]:
+		_inst.add_box("line", at + edge, Vector3(0.1, 0.02, 1.9), 0.0, 0.0, 0.0, false)
 
 
 ## A staging slot: a painted square (SimView draws the pallets staged on it).
-func _make_staging(cell: Vector2i, _index: int) -> void:
+func _make_staging(cell: Vector2i) -> void:
 	var at := layout.cell_to_world(cell)
 	for edge in [Vector3(0, 0, -0.85), Vector3(0, 0, 0.85)]:
-		_inst.add_box("line", at + edge, Vector3(1.8, 0.03, 0.08), 0.0, 0.0, 900.0, false)
+		_inst.add_box("line", at + edge, Vector3(1.8, 0.025, 0.08), 0.0, 0.0, 0.0, false)
 	for edge in [Vector3(-0.85, 0, 0), Vector3(0.85, 0, 0)]:
-		_inst.add_box("line", at + edge, Vector3(0.08, 0.03, 1.8), 0.0, 0.0, 900.0, false)
+		_inst.add_box("line", at + edge, Vector3(0.08, 0.025, 1.8), 0.0, 0.0, 0.0, false)
+
+
+## A forklift's parking bay: white lines either side.
+func _make_home(cell: Vector2i) -> void:
+	var at := layout.cell_to_world(cell)
+	for dx in [-0.95, 0.95]:
+		_inst.add_box("white_line", at + Vector3(dx, 0, 0), Vector3(0.08, 0.025, 1.6), 0.0, 0.0, 0.0, false)
+
+
+## Dressing against the walls, clear of every cell forklifts drive on: racks of spare stock and
+## empty pallets along the west wall, hand trucks and extinguishers by the doors, wall lamps.
+func _dress_walls() -> void:
+	var s := TerminalLayout.CELL_SIZE
+	var w := layout.width * s
+	var h := layout.height * s
+	var strip := s - 0.45  # just inside the wall, in the border cell
+	# West wall: two short racks of spare stock and stacks of empty pallets.
+	for z in [9.0, 21.0]:
+		_inst.add("shelf", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.7, 0.55, 0.35)), Vector3(strip, 0, z)))
+		for level in [0.0, 1.2, 2.3]:
+			for dz in [-1.0, 1.0]:
+				if _rng.randf() < 0.8:
+					var box := "box" if _rng.randf() < 0.6 else "box_small"
+					var size := 0.4 if box == "box" else 0.6
+					_inst.add(box, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), Vector3(strip, level + 0.1, z + dz)))
+	for z in [14.0, 16.0, 27.0]:
+		for k in _rng.randi_range(3, 7):
+			_inst.add("pallet", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3.ONE * 0.6), Vector3(strip, k * 0.1, z)))
+	# East wall, south of the charger: cardboard waiting to be flattened.
+	for z in [15.0, 17.0]:
+		for k in 2:
+			_inst.add("box_small", Transform3D(Basis(Vector3.UP, _rng.randf() * 0.4).scaled(Vector3.ONE * 0.7), Vector3(w - strip, k * 0.55, z)))
+	# Hand pallet trucks and extinguishers between the doors.
+	for side in [-1, 1]:
+		var doors := layout.inbound_doors if side < 0 else layout.outbound_doors
+		var z: float = (s - 0.4) if side < 0 else (h - s + 0.4)
+		for i in doors.size():
+			var x := (doors[i].x + 2.0) * s  # between this door and the next
+			_extinguisher(Vector3(x - 0.5, 0, z))
+			if i % 2 == 0:
+				var hand := Models.warehouse("handpallettruck.fbx", Color8(220, 60, 40))
+				var size := Models.bounds(hand).size
+				hand.scale = Vector3.ONE * (1.4 / maxf(maxf(size.x, size.z), 0.01))
+				if size.z > size.x:
+					hand.rotation.y = PI / 2.0
+				hand.position = Vector3(x + 0.6, 0, z)
+				add_child(hand)
+	# Lamps high on the long walls, lighting the floor.
+	for x in [s / 2.0 + 0.4, w - s / 2.0 - 0.4]:
+		for z in [8.0, 16.0, 24.0]:
+			var lamp := OmniLight3D.new()
+			lamp.light_color = Color8(255, 244, 220)
+			lamp.light_energy = 0.6
+			lamp.omni_range = 12.0
+			lamp.position = Vector3(x, WALL_HEIGHT - 1.0, z)
+			add_child(lamp)
+			var fitting := _box("Lamp", Vector3(0.5, 0.2, 0.9), lamp.position, Color8(250, 250, 240))
+			_on_side(fitting, _outward(lamp.position), true)
+
+
+func _extinguisher(at: Vector3) -> void:
+	var bottle := MeshInstance3D.new()
+	var body := CylinderMesh.new()
+	body.top_radius = 0.11
+	body.bottom_radius = 0.11
+	body.height = 0.6
+	bottle.mesh = body
+	bottle.material_override = Models.material(Color8(210, 30, 30))
+	bottle.position = at + Vector3(0, 0.3, 0)
+	add_child(bottle)
+	_box("ExtinguisherSign", Vector3(0.35, 0.35, 0.03), at + Vector3(0, 1.6, 0), Color8(210, 30, 30))
+
+
+## Which wall a point on the outline belongs to: its outward normal.
+func _outward(at: Vector3) -> Vector3:
+	var s := TerminalLayout.CELL_SIZE
+	if at.z < s:
+		return Vector3(0, 0, -1)
+	if at.z > layout.height * s - s:
+		return Vector3(0, 0, 1)
+	return Vector3(-1, 0, 0) if at.x < layout.width * s / 2.0 else Vector3(1, 0, 0)
+
+
+## hide: the part disappears with the cut (signs and lamps high on the wall) instead of shrinking.
+func _on_side(node: Node3D, normal: Vector3, hide := false) -> void:
+	if not _sides.has(normal):
+		_sides[normal] = []
+	_sides[normal].append({"node": node, "scale": node.scale, "hide": hide})
+
+
+## Cuts down the walls that face the camera and stands the others up again.
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or _sides.is_empty():
+		return
+	var to_camera := camera.global_basis.z
+	to_camera.y = 0.0
+	to_camera = to_camera.normalized()
+	for normal: Vector3 in _sides:
+		var cut := normal.dot(to_camera) > 0.25
+		for part: Dictionary in _sides[normal]:
+			var node: Node3D = part.node
+			if part.hide:
+				node.visible = not cut
+				continue
+			var scale: Vector3 = part.scale
+			node.scale = Vector3(scale.x, scale.y * (CUT_HEIGHT / WALL_HEIGHT) if cut else scale.y, scale.z)
+
+
+# ------------------------------------------------------------------ forklifts, charger, market
 
 
 ## A forklift with its number tag and a hidden load (pallet and box) on the forks.
@@ -272,45 +335,25 @@ func add_forklift(cell: Vector2i, number: int) -> Node3D:
 	return forklift
 
 
-## The forklift charging station (see ChargingStation), on layout.charger_area.
-func _make_charger(_cell: Vector2i) -> void:
+## The forklift charging station (see ChargingStation), at the charger cell by the east wall.
+func _make_charger() -> void:
 	station = ChargingStation.new()
 	station.name = "ChargingStation"
 	add_child(station)
 	station.build(layout)
 
 
+## The market: a small kiosk on its cell, purple like the 2D game's MARKET tile.
 func _make_market(cell: Vector2i) -> void:
 	var at := layout.cell_to_world(cell)
-	_box("MarketCounter", Vector3(3.0, 1.1, 1.2), at + Vector3(0, 0.55, 0.3), MARKET)
-	_box("MarketCanopy", Vector3(3.4, 0.12, 2.2), at + Vector3(0, 2.4, 0.1), MARKET.lightened(0.2))
-	for dx in [-1.5, 1.5]:
-		_box("MarketPole", Vector3(0.1, 2.4, 0.1), at + Vector3(dx, 1.2, -0.8), Models.STEEL)
-	add_child(_label("MARKET", at + Vector3(0, 3.4, 0), MARKET))
-
-
-## The part of a zone its name goes in: the zone, or the wider side left free by a zone inside it.
-func _label_space(zone_name: String, r: Rect2i) -> Rect2i:
-	for other_name: String in layout.zones:
-		var o: Rect2i = layout.zones[other_name]
-		if other_name != zone_name and r.encloses(o) and o.size.y > r.size.y / 2:
-			var left := Rect2i(r.position.x, r.position.y, o.position.x - r.position.x, r.size.y)
-			var right := Rect2i(o.end.x, r.position.y, r.end.x - o.end.x, r.size.y)
-			return left if left.size.x >= right.size.x else right
-	return r
-
-
-## A zone name painted on the floor, as large as fits in width_m x depth_m.
-func _floor_label(text: String, at: Vector3, width_m: float, depth_m: float) -> void:
-	var label := Label3D.new()
-	label.text = text
-	label.font_size = 256
-	var fit_width := 0.85 * width_m / (256.0 * 0.62 * text.length())  # glyphs are about 0.62 em wide
-	label.pixel_size = minf(minf(fit_width, 0.6 * depth_m / 256.0), 0.06)
-	label.outline_size = 0
-	label.modulate = Color(1, 1, 1, 0.75)
-	label.rotation_degrees = Vector3(-90, 0, 0)
-	label.position = at
+	_box("MarketTile", Vector3(1.9, 0.02, 1.9), at, MARKET.darkened(0.2))
+	_box("MarketCounter", Vector3(1.6, 1.0, 0.7), at + Vector3(0, 0.5, 0.45), MARKET)
+	_box("MarketCanopy", Vector3(1.9, 0.1, 1.6), at + Vector3(0, 2.3, 0.1), MARKET.lightened(0.25))
+	for dx in [-0.85, 0.85]:
+		_box("MarketPole", Vector3(0.08, 2.3, 0.08), at + Vector3(dx, 1.15, -0.6), Models.STEEL)
+	_box("MarketScreen", Vector3(0.6, 0.4, 0.05), at + Vector3(0, 1.3, 0.12), Color8(30, 40, 60))
+	var label := _label("MARKET", at + Vector3(0, 3.0, 0), MARKET.lightened(0.4))
+	label.pixel_size = 0.012
 	add_child(label)
 
 

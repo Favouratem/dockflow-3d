@@ -8,9 +8,9 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform vec4 dry_tint : source_color = vec4(1.08, 1.02, 0.78, 1.0);
 uniform float scale = 0.12;  // repeats per metre
-uniform float normal_depth = 0.6;
+uniform float normal_depth = 0.35;
 uniform vec4 flat_colour : source_color = vec4(0.5, 0.78, 0.3, 1.0);  // the reference's bright lawn
-uniform float flat_mix = 0.5;
+uniform float flat_mix = 0.7;
 
 varying vec3 world_pos;
 

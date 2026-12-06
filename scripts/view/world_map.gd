@@ -1,26 +1,24 @@
 class_name WorldMap
 extends Node3D
-## The 1 km x 1 km city around the hall, after the user's reference picture and spec.
+## The small town around the warehouse site, about 320 m across, after the user's reference
+## picture and spec, scaled to the 2D game's hall.
 ##
-##  - Four 22 m main roads frame the warehouse site and run to the city edges. Inbound trucks
+##  - Four 22 m main roads frame the warehouse site and run to the town edges. Inbound trucks
 ##    come along the north main road from the west edge (over the lake bridge); outbound trucks
 ##    leave on the south main road to the east edge (see TruckTraffic).
-##  - 10 m streets every 125 m, with zebra crossings and two roundabouts.
-##  - Landmarks where the picture has them: lake with bridge, lighthouse, yacht and pier to the
-##    north-west; BIZCORP tower and a park with a fountain by the lake; mega mall to the north;
-##    hospital north-east; fire station east; police west; school south; houses and a
-##    playground south-east; apartments around the rim.
+##  - One ring of blocks between the main roads and the edge, split by 10 m streets.
+##  - Landmarks where the picture has them: the lake with its bridge, lighthouse, yachts and pier
+##    to the west; offices and the mega mall to the north; the hospital north-east; the fire
+##    station east; the school south; houses, apartments and a playground round the rest.
 ##
 ## Scenery only: nothing here takes part in the simulation. Same city every run (fixed seed).
 
-const SIZE := 1000.0
-const SPACING := 125.0
+const SIZE := 320.0
+const SPACING := 125.0  ## streets beyond the main roads (none fit in the small town)
 const MAIN_HALF := 11.0  ## main roads: 22 m, three lanes each way
 const STREET_HALF := 5.0  ## streets: 10 m
 const SIDEWALK := 4.0
 const SEED := 20261207
-const LAKE_EDGE_X := -196.0  ## the lake fills the north-west corner west of this
-const LAKE_EDGE_Z := 40.0  ## ... and north of this
 
 var layout: TerminalLayout
 var centre: Vector3
@@ -30,6 +28,8 @@ var north_z: float  ## main road centre lines
 var south_z: float
 var west_x: float
 var east_x: float
+var lake_x: float  ## the lake fills the north-west corner west of this ...
+var lake_z: float  ## ... and north of this
 var streets: Array[Dictionary] = []  ## {ew, at, half, from, to, main}; read by CityTraffic
 
 var _rng := RandomNumberGenerator.new()
@@ -51,13 +51,15 @@ func build(terminal: TerminalLayout) -> void:
 	south_z = site.end.y + edge
 	west_x = site.position.x - edge
 	east_x = site.end.x + edge
+	lake_x = west_x - MAIN_HALF - SIDEWALK - 8.0  # a strip of shore beside the west main road
+	lake_z = (north_z + south_z) / 2.0 - STREET_HALF - SIDEWALK - 4.0  # up to the street west of the site
 	_landmarks = Landmarks.new(self, _inst, _rng)
 	_register_templates()
 	_ground()
 	_plan_streets()
 	_pave_streets()
 	_driveways()
-	var lake := Rect2(bounds.position.x - 60.0, bounds.position.y - 60.0, LAKE_EDGE_X - bounds.position.x + 60.0, LAKE_EDGE_Z - bounds.position.y + 60.0)
+	var lake := Rect2(bounds.position.x - 40.0, bounds.position.y - 40.0, lake_x - bounds.position.x + 40.0, lake_z - bounds.position.y + 40.0)
 	_landmarks.lake(lake, north_z, MAIN_HALF)
 	_fill_blocks()
 	_edge_trees()
@@ -75,9 +77,8 @@ func lane_z(road_z: float, eastbound: bool) -> float:
 
 
 func _register_templates() -> void:
-	var tex := Models.ROADS + "Textures/"
-	_inst.register_box("asphalt", _textured(tex + "T_Street_Asphalt_BC.png", 0.25))
-	_inst.register_box("paving", _textured(tex + "T_Street_Paving_BC.png", 0.33))
+	_inst.register_box("asphalt", Materials.surface("asphalt", Color.WHITE, 0.25))
+	_inst.register_box("paving", Materials.surface("paving", Color.WHITE, 0.33))
 	_inst.register_box("grass", Materials.ground("grass_flowers", Color8(235, 255, 205), 0.1))
 	_inst.register_box("white", Models.material(Color8(240, 240, 232)))
 	_inst.register_box("yellow", Models.material(Color8(240, 196, 40)))
@@ -85,21 +86,11 @@ func _register_templates() -> void:
 	_landmarks.register_templates()
 
 
-func _textured(path: String, scale: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(path)
-	m.roughness = 0.9
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * scale
-	return m
-
-
 # ------------------------------------------------------------------ ground and streets
 
 
 func _ground() -> void:
-	var margin := 1500.0  # grass well past the edge so the city never ends in the sky
+	var margin := 600.0  # grass well past the edge so the town never ends in the sky
 	_inst.add_box("grass", Vector3(centre.x, -0.4, centre.z), Vector3(SIZE + margin * 2.0, 0.2, SIZE + margin * 2.0), 0.0, 0.0, 0.0, false)
 
 
@@ -123,7 +114,7 @@ func _plan_streets() -> void:
 		z += SPACING
 	var x := west_x - SPACING
 	while x > b.position.x + 20.0:
-		var lake_side := x < LAKE_EDGE_X
+		var lake_side := x < lake_x
 		_street(false, x, STREET_HALF, mid_z if lake_side else b.position.y, b.end.y, false)
 		x -= SPACING
 	x = east_x + SPACING
@@ -135,7 +126,10 @@ func _plan_streets() -> void:
 	_street(false, mid_x, STREET_HALF, south_z, b.end.y, false)
 	_street(true, mid_z, STREET_HALF, b.position.x, west_x, false)
 	_street(true, mid_z, STREET_HALF, east_x, b.end.x, false)
-	roundabouts = [Vector2(mid_x, north_z - SPACING), Vector2(mid_x, south_z + SPACING)]
+	roundabouts.clear()
+	for r in [Vector2(mid_x, north_z - SPACING), Vector2(mid_x, south_z + SPACING)]:
+		if b.grow(-20.0).has_point(r):
+			roundabouts.append(r)
 
 
 func _street(ew: bool, at: float, half: float, from: float, to: float, main: bool) -> void:
@@ -203,7 +197,7 @@ func _street_trees(street: Dictionary, span: Vector2, offset: float) -> void:
 	var p: float = span.x + 9.0
 	while p < span.y - 9.0:
 		var at := Vector3(p, 0.07, street.at + offset) if street.ew else Vector3(street.at + offset, 0.07, p)
-		var in_lake := at.x < LAKE_EDGE_X + 6.0 and at.z < LAKE_EDGE_Z + 6.0
+		var in_lake := at.x < lake_x + 6.0 and at.z < lake_z + 6.0
 		var on_site := site.grow(4.0).has_point(Vector2(at.x, at.z))
 		if not in_lake and not on_site:
 			_landmarks.tree(at, 1.15)
@@ -302,7 +296,7 @@ func _fill_blocks() -> void:
 			lot = _inside_sidewalks(lot)
 			if lot.size.x < 15.0 or lot.size.y < 15.0:
 				continue
-			if lot.end.x <= LAKE_EDGE_X + 1.0 and lot.end.y <= LAKE_EDGE_Z + 25.0:
+			if lot.get_center().x < lake_x and lot.get_center().y < lake_z:
 				continue  # under the lake
 			_landmarks.block(lot, _kind(lot))
 
@@ -340,7 +334,7 @@ func _kind(lot: Rect2) -> String:
 	var ring_z := (north and c.y > north_z - SPACING) or (south and c.y < south_z + SPACING)
 	var mid_x := (west_x + east_x) / 2.0
 	var mid_z := (north_z + south_z) / 2.0
-	if c.x < LAKE_EDGE_X and c.y < LAKE_EDGE_Z + 90.0:
+	if c.x < lake_x and c.y < lake_z + 90.0:
 		return "waterfront"
 	if west and north and ring_x:
 		return "bizcorp" if ring_z else "park"
@@ -364,7 +358,7 @@ func _kind(lot: Rect2) -> String:
 ## A belt of trees just outside the city edge, so it fades into green.
 func _edge_trees() -> void:
 	var b := bounds.grow(25.0)
-	for n in 420:
+	for n in roundi(420 * SIZE / 1000.0):
 		var t := _rng.randf()
 		var p: Vector2
 		match n % 4:
@@ -372,6 +366,6 @@ func _edge_trees() -> void:
 			1: p = Vector2(b.position.x + b.size.x * t, b.end.y + _rng.randf() * 30.0)
 			2: p = Vector2(b.position.x - _rng.randf() * 30.0, b.position.y + b.size.y * t)
 			_: p = Vector2(b.end.x + _rng.randf() * 30.0, b.position.y + b.size.y * t)
-		if p.x < LAKE_EDGE_X and p.y < LAKE_EDGE_Z:
+		if p.x < lake_x and p.y < lake_z:
 			continue
 		_landmarks.tree(Vector3(p.x, 0, p.y))

@@ -251,9 +251,10 @@ func _playground(lot: Rect2) -> void:
 ## Promenade along the lake shore: paving, trees, benches.
 func _waterfront(lot: Rect2) -> void:
 	var land := lot
-	if land.position.y < WorldMap.LAKE_EDGE_Z + 6.0:
-		land.size.y = land.end.y - (WorldMap.LAKE_EDGE_Z + 6.0)
-		land.position.y = WorldMap.LAKE_EDGE_Z + 6.0
+	var shore: float = (root as WorldMap).lake_z + 6.0
+	if land.position.y < shore:
+		land.size.y = land.end.y - shore
+		land.position.y = shore
 	if land.size.y < 10.0:
 		return
 	_houses(land) if land.size.y > 40.0 else _base(land, "path")
@@ -267,7 +268,7 @@ func _waterfront(lot: Rect2) -> void:
 func lake(area: Rect2, road_z: float, road_half: float) -> void:
 	var water := Materials.water()
 	var sand := Models.material(Color8(222, 204, 150))
-	var corner := 40.0
+	var corner := minf(40.0, area.size.x * 0.25)
 	var body := Rect2(area.position, area.size - Vector2(0, corner))
 	var tail := Rect2(area.position.x, area.end.y - corner, area.size.x - corner, corner)
 	var round_at := Vector3(area.end.x - corner, 0, area.end.y - corner)
@@ -284,10 +285,11 @@ func lake(area: Rect2, road_z: float, road_half: float) -> void:
 		disc.position = round_at + Vector3(0, top - 0.05, 0)
 		root.add_child(disc)
 	_bridge(area, road_z, road_half)
-	_lighthouse(Vector3(area.position.x + area.size.x * 0.45, 0, area.position.y + area.size.y * 0.42))
-	_yacht(Vector3(area.position.x + area.size.x * 0.62, 0, area.position.y + area.size.y * 0.62), deg_to_rad(-25))
-	_yacht(Vector3(area.position.x + area.size.x * 0.4, 0, area.position.y + area.size.y * 0.78), deg_to_rad(40), 0.6)
-	_pier(Vector3(area.end.x, 0, area.position.y + area.size.y * 0.55), 70.0)
+	# North of the road the lighthouse island and a yacht; south of it a yacht by the pier.
+	_lighthouse(Vector3(area.position.x + area.size.x * 0.45, 0, area.position.y + area.size.y * 0.3))
+	_yacht(Vector3(area.position.x + area.size.x * 0.8, 0, area.position.y + area.size.y * 0.25), deg_to_rad(40), 0.6)
+	_yacht(Vector3(area.position.x + area.size.x * 0.6, 0, area.position.y + area.size.y * 0.86), deg_to_rad(-25))
+	_pier(Vector3(area.end.x, 0, area.position.y + area.size.y * 0.94), minf(70.0, area.size.x * 0.25))
 
 
 func _bridge(area: Rect2, road_z: float, road_half: float) -> void:
@@ -298,7 +300,7 @@ func _bridge(area: Rect2, road_z: float, road_half: float) -> void:
 		inst.add_box("white", Vector3((x0 + x1) / 2.0, 0.1, z), Vector3(x1 - x0, 1.1, 0.3))
 		# The arch: a white semicircle of short beams, with hangers down to the deck.
 		var span := x1 - x0
-		var rise := 24.0
+		var rise := minf(24.0, span * 0.4)
 		var steps := 24
 		for i in steps:
 			var t0 := float(i) / steps

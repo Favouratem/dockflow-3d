@@ -1,43 +1,57 @@
 class_name SimView
 extends Node
-## Runs the Simulation (the 2D game's rules, scripts/sim/) and shows it in the 3D terminal.
+## Runs a shift of the Simulation (the 2D game's rules, scripts/sim/) in the 3D hall, with the 2D
+## game's controls, HUD (Hud), sounds, CSV event log and tutorial.
 ##
-## The clock: the simulation advances whole seconds; `speed` simulated seconds pass per real
-## second, and forklifts are drawn between steps along the cells they drove. Trucks follow the
-## simulation's events through TruckTraffic: inbound trucks set off from the map edge early enough
-## to reach the gate queue at their arrival time, dock when the simulation docks them and leave when
-## empty; each outbound door always has a truck, which leaves at its deadline while the next one waits
-## at the gate. Pallets appear in their staging slot when unloaded, as in the 2D game.
+## The clock: the simulation advances whole seconds; BASE_SPEED x speed simulated seconds pass per
+## real second (keys 1, 2, 3: 1x, 2x, 4x), and forklifts are drawn between steps along the cells they
+## drove. Trucks follow the simulation's events through TruckTraffic: inbound trucks set off from
+## the map edge early enough to reach the gate queue at their arrival time, dock when the
+## simulation docks them and leave when empty; each outbound door always has a truck, which leaves
+## at its deadline while the next one waits at the gate. Pallets appear in their staging slot when
+## unloaded, as in the 2D game.
 ##
-## Controls (the 2D game's, on keys the camera leaves free):
-##   Space / P  pause            + / -  faster / slower      M  market (1, 2, 3 buy)
+## Controls (the 2D game's):
+##   click a truck card in the yard (or the truck), then a free IN door: dock it
+##   click a forklift, then an exit door or its truck: it only carries that route
 ##   click a forklift, then the charging station (or C): charge or repair it
-##   click a forklift, then an exit door: it only carries that route; F releases it
-##   click a jammed door: repair it          click a waiting truck, then a delivery door: dock it
-##   G  door assignment (FCFS, greedy, Hungarian, manual)     Tab  dispatch rule
-##   N  new shift      L  next difficulty      H  help      Esc  clear the selection
+##   click the selected forklift again: it follows the rule again      F  free all forklifts
+##   click a jammed door: repair it        M or click the MARKET kiosk: the market (1, 2, 3 buy)
+##   P / Space pause    1 2 3 speed    D forklift rule    A automatic doors    R restart    Esc menu
+##   In the tutorial: Enter next step, Tab skip.
+## demo: the shift that plays behind the menu, automatic, silent and without the HUD.
 
-const SPEEDS := [1.0, 5.0, 10.0, 30.0, 60.0, 120.0]
-const SHIFT_START_H := 6
-const PICK_PIXELS := 48.0
-const DOOR_MODES := ["fcfs", "greedy", "hungarian", "manual"]
+signal shift_over(summary: Dictionary)  ## {results, grade, difficulty, record}
+signal menu_requested
+
+const BASE_SPEED := 30  ## simulated seconds per real second at 1x: a shift lasts 16 minutes
+const SPEEDS := [1, 2, 4]
 const DIFFICULTY_TITLES := {"easy": "Easy", "normal": "Normal", "rush_hour": "Rush hour"}
+const PICK_PIXELS := 40.0
 const TAG_COLOURS := {"ok": Color8(140, 240, 150), "low": Color8(255, 200, 60), "empty": Color8(255, 90, 80)}
+const MANUAL := "manual"
+const PATH_DOTS := 600
 
 var sim: Simulation
 var layout: TerminalLayout
 var terminal: TerminalView
 var traffic: TruckTraffic
+var sounds: Sounds
+var hud: Hud
+var options := {}  ## the shift being played: difficulty, door, rule, events, seed, tutorial
 var difficulty := "normal"
-var seed_value := 1
-var door_mode := "greedy"
-var rule_name := "edd"
-var speed_index := 2
-var speed_override := 0.0  ## when > 0, replaces the chosen speed (screenshots)
+var speed := 1  ## 1, 2 or 4
+var speed_override := 0.0  ## when > 0, simulated seconds per real second (screenshots)
 var paused := false
+var frozen := false  ## stops the clock without the pause screen (screenshots)
 var market_open := false
+var demo := false
 var selected := -1  ## forklift index
-var selected_truck := ""  ## TruckTraffic key of a waiting inbound truck
+var selected_truck := -1  ## id of a waiting inbound truck
+var message := ""
+var market_message := ""
+var tutorial: Tutorial
+var record := true
 
 var _acc := 0.0  ## part of the next simulated second already shown
 var _cursor := 0  ## events already shown
@@ -47,58 +61,77 @@ var _sent_outbound := {}  ## route -> deadline whose replacement truck is on its
 var _route_materials: Array[StandardMaterial3D] = []
 var _pallets: MultiMeshInstance3D
 var _boxes: MultiMeshInstance3D
+var _claims: MultiMeshInstance3D
+var _dots: MultiMeshInstance3D
 var _door_labels := {}  ## "side:door" -> Label3D
 var _ring: MeshInstance3D
-var _hud: Label
-var _side: Label
-var _news: Label
-var _centre: PanelContainer
-var _centre_text: Label
-var _help := true
-var _news_lines: Array[Dictionary] = []  ## {text, until}
+var _marks: Array[MeshInstance3D] = []  ## the tutorial's pulsing floor frames
+var _mark_material: StandardMaterial3D
 var _refresh := 0.0
 var _shown_now := -1
+var _over := false
+var _log: EventLog
+var _cues := {}  ## sound cues to play this frame
 
 
-func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_traffic: TruckTraffic) -> void:
+func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_traffic: TruckTraffic, sound_player: Sounds, hud_panel: Hud) -> void:
 	layout = terminal_layout
 	terminal = terminal_view
 	traffic = truck_traffic
+	sounds = sound_player
+	hud = hud_panel
+	hud.view = self
+	hud.truck_clicked.connect(_on_truck_card)
+	hud.next_pressed.connect(func() -> void: if tutorial: tutorial.next_step())
+	hud.market_buy.connect(_buy)
+	hud.market_closed.connect(_close_market)
+	hud.resume_pressed.connect(func() -> void: paused = false)
 	for r in TerminalView.ROUTES:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = r.colour
 		m.roughness = 0.8
 		_route_materials.append(m)
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--difficulty="):
-			difficulty = arg.trim_prefix("--difficulty=")
-		elif arg.begins_with("--seed="):
-			seed_value = int(arg.trim_prefix("--seed="))
-		elif arg.begins_with("--doors="):
-			door_mode = arg.trim_prefix("--doors=")
-		elif arg.begins_with("--rule="):
-			rule_name = arg.trim_prefix("--rule=")
 	_make_staging()
 	_make_door_labels()
 	_make_ring()
-	_make_hud()
-	new_shift()
+	_make_marks()
 
 
-## Starts a shift: a fresh simulation, trucks, forklifts and HUD.
-func new_shift() -> void:
-	sim = Simulation.new(ScenarioConfig.game(difficulty, seed_value), _door_strategy(), DispatchRules.make(rule_name), layout)
-	sim.auto_doors = door_mode != "manual"
+## Starts a shift. options: difficulty, door (manual, fcfs, greedy, hungarian), rule, events (bool),
+## seed (-1 or missing: from the clock), tutorial (bool), demo (bool), speed (1, 2 or 4).
+func start(shift_options: Dictionary) -> void:
+	_close_log()
+	options = shift_options.duplicate()
+	demo = options.get("demo", false)
+	difficulty = options.get("difficulty", "normal")
+	var door: String = options.get("door", "greedy")
+	var rule: String = options.get("rule", "edd")
+	var seed_value: int = options.get("seed", -1)
+	if seed_value < 0:
+		seed_value = int(Time.get_unix_time_from_system()) % 100000
+	var config := ScenarioConfig.game(difficulty, seed_value, options.get("events", true))
+	var strategy := DoorStrategies.make("fcfs" if door == MANUAL else door)
+	sim = Simulation.new(config, strategy, DispatchRules.make(rule), layout)
+	sim.auto_doors = door != MANUAL
+	speed = options.get("speed", 1)
+	tutorial = Tutorial.new(self) if options.get("tutorial", false) else null
+	if tutorial:
+		tutorial.begin()
+	record = not demo and tutorial == null
+	if not demo and tutorial == null:
+		_log = EventLog.new()
+		_log.open(seed_value)
 	_acc = 0.0
 	_cursor = 0
 	_sent_inbound = 0
 	_sent_outbound.clear()
 	_shown_now = -1
+	_over = false
 	market_open = false
 	paused = false
-	_select(-1)
-	selected_truck = ""
-	_news_lines.clear()
+	market_message = ""
+	clear_selection()
+	message = "Click a waiting truck, then a free IN door" if door == MANUAL else ""
 	traffic.clear()
 	for node in terminal.forklifts:
 		node.queue_free()
@@ -106,19 +139,28 @@ func new_shift() -> void:
 	_trails.clear()
 	for f in sim.forklifts:
 		_add_forklift_node(f)
-	for door in sim.outbound_doors:
-		traffic.spawn_docked(1, door.id, _out_key(door.truck), _out_colour(door.id))
-	_say("%s shift: %d forklifts. Load every pallet before its truck leaves." % [DIFFICULTY_TITLES[difficulty], sim.forklifts.size()])
+	for d in sim.outbound_doors:
+		traffic.spawn_docked(1, d.id, _out_key(d.truck), _out_colour(d.id))
+	hud.visible = not demo
 	_update_scene()
+	hud.refresh()
+
+
+## The same shift again (R): a tutorial restarts the tutorial.
+func restart() -> void:
+	var again := options.duplicate()
+	if not again.get("tutorial", false):
+		again.erase("seed")  # a new day, as the 2D game's restart
+	start(again)
 
 
 func _process(delta: float) -> void:
 	if sim == null:
 		return
-	var speed := current_speed()
-	traffic.time_scale = speed
-	if speed > 0.0 and not sim.finished:
-		_acc += delta * speed
+	var spd := current_speed()
+	traffic.time_scale = spd
+	if spd > 0.0 and not sim.finished:
+		_acc += delta * spd
 		var steps := 0
 		while _acc >= 1.0 and not sim.finished and steps < 400:
 			_record_starts()
@@ -135,29 +177,69 @@ func _process(delta: float) -> void:
 		_acc = 0.0
 	for i in sim.forklifts.size():
 		_pose(i, delta)
-	for text in sim.notices:
-		_say(text, 7000)
-	sim.notices.clear()
+	if not sim.notices.is_empty():
+		if not demo:
+			say(sim.notices[-1])
+		sim.notices.clear()
+	if selected_truck >= 0 and _yard_truck(selected_truck) == null:
+		selected_truck = -1
+	if tutorial:
+		tutorial.check()
+	_play_cues()
 	if sim.now != _shown_now:
 		_update_scene()
+	_update_marks()
 	_refresh -= delta
 	if _refresh <= 0.0:
-		_refresh = 0.25
+		_refresh = 0.2
 		terminal.station.update(sim)
 		_update_door_labels()
-		_update_hud()
+		if not demo:
+			hud.refresh()
+	if sim.finished and not _over:
+		_finish()
 
 
-## Simulated seconds per real second now: 0 while paused, in the market or after the shift.
+## Simulated seconds per real second now: 0 while paused, in the market, during a tutorial reading
+## step or after the shift.
 func current_speed() -> float:
-	if paused or market_open or sim.finished:
+	if paused or frozen or market_open or sim.finished:
 		return 0.0
-	return speed_override if speed_override > 0.0 else SPEEDS[speed_index]
+	if tutorial and not tutorial.runs():
+		return 0.0
+	if speed_override > 0.0:
+		return speed_override
+	return BASE_SPEED * speed * (2 if demo else 1)
 
 
-func clock_text(seconds: int) -> String:
-	var minutes := SHIFT_START_H * 60 + seconds / 60
-	return "%02d:%02d" % [minutes / 60, minutes % 60]
+func _finish() -> void:
+	_over = true
+	_close_log()
+	if demo:
+		start(options)  # the menu's shift loops
+		return
+	hud.refresh()
+	shift_over.emit({"results": sim.results(), "grade": sim.grade(), "difficulty": difficulty, "record": record})
+
+
+## Leaves the shift for the menu: the log is closed and the scene keeps running as the demo.
+func leave() -> void:
+	_close_log()
+	paused = false
+	market_open = false
+
+
+func _close_log() -> void:
+	if _log:
+		_log.close()
+		_log = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and sim != null and not demo and not sim.finished:
+		paused = true  # as the 2D game: losing the window pauses
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
+		_close_log()
 
 
 # ------------------------------------------------------------------ simulation to scene
@@ -165,28 +247,38 @@ func clock_text(seconds: int) -> String:
 
 func _record_starts() -> void:
 	for i in sim.forklifts.size():
-		var f := sim.forklifts[i]
-		_trails[i] = [f.position]
+		_trails[i] = [sim.forklifts[i].position]
 
 
 func _play_events() -> void:
 	while _cursor < sim.events.size():
 		var e: Dictionary = sim.events[_cursor]
 		_cursor += 1
+		if _log:
+			_log.write(e)
+		var cue := Sounds.for_event(e.event)
+		if cue != "":
+			_cues[cue] = true
 		match e.event:
 			"DOCKED":
 				traffic.dock(-1, _in_key(e.truck_id), e.door_id, traffic.inbound_colour())
-				if selected_truck == _in_key(e.truck_id):
-					selected_truck = ""
+				if selected_truck == e.truck_id:
+					selected_truck = -1
 			"TRUCK_EMPTY":
 				traffic.depart(-1, e.door_id)
 			"TRUCK_DEPARTED":
 				traffic.depart(1, e.door_id)
 				var truck := sim.outbound_truck(e.door_id)
 				traffic.dock(1, _out_key(truck), e.door_id, _out_colour(e.door_id))
-				_say("Route %d truck left at %s with %d pallets" % [e.door_id + 1, clock_text(e.sim_time_s), e.pallets])
 			"FORKLIFT_BOUGHT":
 				_add_forklift_node(sim.forklifts[e.forklift_id])
+
+
+func _play_cues() -> void:
+	if not demo:
+		for cue: String in _cues:
+			sounds.play(cue)
+	_cues.clear()
 
 
 ## Trucks set off from the map edge early, to be at the gate when the simulation needs them.
@@ -197,13 +289,13 @@ func _send_trucks() -> void:
 		traffic.approach(-1, _in_key(schedule[_sent_inbound].id), traffic.inbound_colour())
 		_sent_inbound += 1
 	var lead_out := traffic.approach_time(1) + 5.0
-	for door in sim.outbound_doors:
-		var truck: OutboundTruck = door.truck
-		if _sent_outbound.get(door.id, -1) == truck.deadline_s:
+	for d in sim.outbound_doors:
+		var truck: OutboundTruck = d.truck
+		if _sent_outbound.get(d.id, -1) == truck.deadline_s:
 			continue
 		if truck.deadline_s - lead_out <= sim.now and truck.deadline_s < sim.config.shift_seconds:
-			_sent_outbound[door.id] = truck.deadline_s
-			traffic.approach(1, "o%d@%d" % [door.id, truck.deadline_s + sim.config.departure_interval_s], _out_colour(door.id))
+			_sent_outbound[d.id] = truck.deadline_s
+			traffic.approach(1, "o%d@%d" % [d.id, truck.deadline_s + sim.config.departure_interval_s], _out_colour(d.id))
 
 
 func _in_key(truck_id: int) -> String:
@@ -219,11 +311,17 @@ func _out_colour(route: int) -> String:
 	return TerminalView.ROUTES[route % TerminalView.ROUTES.size()].truck
 
 
+static func route_colour(route: int) -> Color:
+	return TerminalView.ROUTES[route % TerminalView.ROUTES.size()].colour
+
+
 func _add_forklift_node(f: Forklift) -> void:
 	var node := terminal.add_forklift(f.position, f.id)
 	var tag: Label3D = node.get_node("Tag")
 	tag.fixed_size = true  # one size on screen at every zoom
 	tag.pixel_size = 0.0011
+	tag.font_size = 40
+	tag.position.y = 2.6
 	node.position = layout.cell_to_world(f.position)
 	_trails.append([f.position])
 
@@ -238,7 +336,7 @@ func _pose(i: int, delta: float) -> void:
 	if spot >= 0:
 		target = terminal.station.spot_position(spot)
 		yaw = terminal.station.spot_yaw(spot)
-		node.position = node.position.move_toward(target, maxf(8.0 * delta, node.position.distance_to(target) * minf(1.0, 6.0 * delta)))
+		node.position = node.position.move_toward(target, maxf(6.0 * delta, node.position.distance_to(target) * minf(1.0, 6.0 * delta)))
 	else:
 		var trail: Array = _trails[i]
 		var t := clampf(_acc, 0.0, 1.0) * (trail.size() - 1)
@@ -259,19 +357,19 @@ func _pose(i: int, delta: float) -> void:
 		(load.get_child(1) as MeshInstance3D).material_override = _route_materials[f.carried.route % _route_materials.size()]
 	var tag: Label3D = node.get_node("Tag")
 	var level := sim.level(f)
-	var status := "%d%%" % roundi(level * 100.0)
+	var status := "%d%%" % roundi(level * 100.0) if sim.config.events_enabled else ""
 	match f.state:
 		Forklift.State.DOWN:
 			status = "BROKEN" if f.broken else "FLAT"
 		Forklift.State.CHARGING:
-			status += (" repair" if f.broken else " +") if sim.is_charging(f) else " wait"
+			status += (" repair" if f.broken else " charging") if sim.is_charging(f) else " queued"
 		Forklift.State.TO_CHARGER:
-			status += " >charger"
+			status += " > charger"
 	if f.charge_requested:
-		status += " >charger"
+		status += " > charger"
 	if sim.forklift_routes.has(f.id):
 		status += " R%d" % (sim.forklift_routes[f.id] + 1)
-	tag.text = "F%d %s" % [f.id + 1, status]
+	tag.text = ("F%d %s" % [f.id + 1, status]).strip_edges()
 	tag.modulate = TAG_COLOURS.ok if level > 0.5 else (TAG_COLOURS.low if level > 0.2 else TAG_COLOURS.empty)
 	if f.state == Forklift.State.DOWN:
 		tag.modulate = TAG_COLOURS.empty
@@ -279,43 +377,84 @@ func _pose(i: int, delta: float) -> void:
 		_ring.position = node.position + Vector3(0, 0.05, 0)
 
 
-## Staged pallets, coloured by route.
+## Staged pallets coloured by route, a dark ring under each one a forklift is coming for, and the
+## forklifts' paths as dots.
 func _update_scene() -> void:
 	_shown_now = sim.now
 	var pallets := _pallets.multimesh
 	var boxes := _boxes.multimesh
+	var claims := _claims.multimesh
+	var hidden := Basis.IDENTITY.scaled(Vector3.ZERO)
 	for slot in sim.staging.capacity:
 		var p := sim.staging.pallet_at(slot)
 		var at := layout.cell_to_world(sim.staging.cells[slot])
 		if p == null:
-			pallets.set_instance_transform(slot, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), at))
-			boxes.set_instance_transform(slot, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), at))
+			pallets.set_instance_transform(slot, Transform3D(hidden, at))
+			boxes.set_instance_transform(slot, Transform3D(hidden, at))
+			claims.set_instance_transform(slot, Transform3D(hidden, at))
 		else:
 			pallets.set_instance_transform(slot, Transform3D(Basis.IDENTITY, at + Vector3(0, 0.08, 0)))
 			boxes.set_instance_transform(slot, Transform3D(Basis(Vector3.UP, (p.id % 4) * 0.2), at + Vector3(0, 0.62, 0)))
-			boxes.set_instance_color(slot, TerminalView.ROUTES[p.route % TerminalView.ROUTES.size()].colour)
+			boxes.set_instance_color(slot, route_colour(p.route))
+			claims.set_instance_transform(slot, Transform3D(Basis.IDENTITY if p.claimed_by >= 0 else hidden, at + Vector3(0, 0.03, 0)))
+	var dots := _dots.multimesh
+	var n := 0
+	for f in sim.forklifts:
+		if f.state == Forklift.State.DOWN or f.state == Forklift.State.CHARGING:
+			continue
+		for cell in f.path:
+			if n >= PATH_DOTS:
+				break
+			if cell == f.position:
+				continue
+			dots.set_instance_transform(n, Transform3D(Basis.IDENTITY, layout.cell_to_world(cell) + Vector3(0, 0.04, 0)))
+			dots.set_instance_color(n, route_colour(f.carried.route) if f.carried != null else Color8(70, 74, 82))
+			n += 1
+	dots.visible_instance_count = n
 
 
 func _make_staging() -> void:
 	var count := layout.staging_cells.size()
-	_pallets = _multimesh(Vector3(1.2, 0.15, 1.2), Models.material(Models.WOOD), count)
+	_pallets = _multimesh(_box_mesh(Vector3(1.2, 0.15, 1.2)), Models.material(Models.WOOD), count)
 	var box_mat := StandardMaterial3D.new()
 	box_mat.vertex_color_use_as_albedo = true
 	box_mat.roughness = 0.85
-	_boxes = _multimesh(Vector3(1.05, 0.95, 1.05), box_mat, count, true)
+	_boxes = _multimesh(_box_mesh(Vector3(1.05, 0.95, 1.05)), box_mat, count, true)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.78
+	ring.outer_radius = 0.95
+	_claims = _multimesh(ring, Models.material(Color8(26, 28, 34)), count)
+	var dot := CylinderMesh.new()
+	dot.top_radius = 0.13
+	dot.bottom_radius = 0.13
+	dot.height = 0.03
+	dot.radial_segments = 8
+	var dot_mat := StandardMaterial3D.new()
+	dot_mat.vertex_color_use_as_albedo = true
+	dot_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_dots = _multimesh(dot, dot_mat, PATH_DOTS, true)
+	_dots.multimesh.visible_instance_count = 0
 
 
-func _multimesh(size: Vector3, material: Material, count: int, colours := false) -> MultiMeshInstance3D:
+func _box_mesh(size: Vector3) -> BoxMesh:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	mesh.material = material
+	return mesh
+
+
+func _multimesh(mesh: PrimitiveMesh, material: Material, count: int, colours := false) -> MultiMeshInstance3D:
+	(mesh as PrimitiveMesh).material = material
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = colours
 	mm.mesh = mesh
 	mm.instance_count = count
+	for i in count:
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
+	if mesh is CylinderMesh or mesh is TorusMesh:
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terminal.add_child(node)
 	return node
 
@@ -327,34 +466,36 @@ func _make_door_labels() -> void:
 			var label := Label3D.new()
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.fixed_size = true
-			label.pixel_size = 0.0012
+			label.pixel_size = 0.0011
 			label.font_size = 40
 			label.outline_size = 12
 			label.no_depth_test = true
-			label.position = layout.cell_to_world(doors[i]) + Vector3(0, 8.5, -side * 4.0)
+			label.position = layout.cell_to_world(doors[i]) + Vector3(0, TerminalView.WALL_HEIGHT + 1.2, side * 1.0)
 			terminal.add_child(label)
 			_door_labels["%d:%d" % [side, i]] = label
 
 
-## Above every door: what is docked there, the outbound deadlines, and jams.
+## Above every door, as the 2D game: IN n (and what is docked), R n with the time left before its
+## truck leaves (red under 5 min) and the pallets loaded, and JAMMED with the time left.
 func _update_door_labels() -> void:
-	for door in sim.inbound_doors:
-		var label: Label3D = _door_labels["-1:%d" % door.id]
-		var truck := door.truck as InboundTruck
-		label.text = "IN %d  %s" % [door.id + 1, "%d pallets left" % truck.pallets.size() if truck != null else "free"]
+	for d in sim.inbound_doors:
+		var label: Label3D = _door_labels["-1:%d" % d.id]
+		var truck := d.truck as InboundTruck
+		label.text = "IN %d" % (d.id + 1) + ("  T%d: %d left" % [truck.id + 1, truck.pallets.size()] if truck != null else "")
 		label.modulate = Color8(150, 200, 255)
-		_jam_text(label, door)
-	for door in sim.outbound_doors:
-		var label: Label3D = _door_labels["1:%d" % door.id]
-		var truck: OutboundTruck = door.truck
-		label.text = "ROUTE %d  leaves %s  %d loaded" % [door.id + 1, clock_text(truck.deadline_s), truck.pallets.size()]
-		label.modulate = TerminalView.ROUTES[door.id % TerminalView.ROUTES.size()].colour.lightened(0.35)
-		_jam_text(label, door)
+		_jam_text(label, d)
+	for d in sim.outbound_doors:
+		var label: Label3D = _door_labels["1:%d" % d.id]
+		var truck: OutboundTruck = d.truck
+		var left := truck.deadline_s - sim.now
+		label.text = "R%d %s | %d" % [d.id + 1, UiTheme.countdown(left), truck.pallets.size()]
+		label.modulate = TAG_COLOURS.empty if left < 300 else route_colour(d.id).lightened(0.35)
+		_jam_text(label, d)
 
 
 func _jam_text(label: Label3D, door: DockDoor) -> void:
 	if door.is_jammed:
-		label.text += "\nJAMMED until %s: click to repair (%d cr)" % [clock_text(door.jammed_until), sim.config.door_repair_cost]
+		label.text += "\nJAMMED %s  (click: repair %d cr)" % [UiTheme.countdown(door.jammed_until - sim.now), sim.config.door_repair_cost]
 		label.modulate = TAG_COLOURS.empty
 
 
@@ -362,177 +503,247 @@ func _jam_text(label: Label3D, door: DockDoor) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if sim == null:
+	if sim == null or demo or not hud.visible:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if _click(event.position):
-			get_viewport().set_input_as_handled()
+		if paused:
+			paused = false
+		elif not market_open and not sim.finished:
+			_click(event.position)
+		_after_input()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if _key(event):
 			get_viewport().set_input_as_handled()
+			_after_input()
+
+
+func _after_input() -> void:
+	if tutorial:
+		tutorial.check()
+	if sim != null and not demo:
+		hud.refresh()
 
 
 func _key(event: InputEventKey) -> bool:
+	var key := event.keycode
 	if market_open:
-		match event.keycode:
+		match key:
 			KEY_1, KEY_2, KEY_3, KEY_KP_1, KEY_KP_2, KEY_KP_3:
-				var index: int = (event.keycode - KEY_1) if event.keycode <= KEY_3 else (event.keycode - KEY_KP_1)
-				var item: Dictionary = sim.market()[index]
-				if sim.upgrades[item.key] >= item.limit:
-					_say(item.name + " is sold out")
-				elif not sim.buy(item.key):
-					_say("%s costs %d credits; you have %d" % [item.name, item.price, sim.credits])
-				_play_events()  # a bought forklift joins at once
-			KEY_M, KEY_ESCAPE:
-				market_open = false
+				_buy((key - KEY_1) if key <= KEY_3 else (key - KEY_KP_1))
+			KEY_M, KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_P:
+				_close_market()
 			_:
 				return false
-		_update_hud()
 		return true
-	match event.keycode:
-		KEY_SPACE, KEY_P:
-			paused = not paused
-		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
-			speed_index = mini(speed_index + 1, SPEEDS.size() - 1)
-		KEY_MINUS, KEY_KP_SUBTRACT:
-			speed_index = maxi(speed_index - 1, 0)
-		KEY_M:
-			_open_market()
+	if paused:
+		match key:
+			KEY_P, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
+				paused = false
+			KEY_ESCAPE:
+				menu_requested.emit()
+			KEY_R:
+				restart()
+			_:
+				return false
+		return true
+	if tutorial and tutorial.active:
+		if key == KEY_ENTER or key == KEY_KP_ENTER:
+			tutorial.next_step()
+			return true
+		if key == KEY_TAB:
+			tutorial.skip()
+			return true
+	if sim.finished:
+		return false
+	match key:
+		KEY_P, KEY_SPACE:
+			paused = true
+		KEY_1, KEY_KP_1:
+			speed = SPEEDS[0]
+		KEY_2, KEY_KP_2:
+			speed = SPEEDS[1]
+		KEY_3, KEY_KP_3:
+			speed = SPEEDS[2]
+		KEY_D:
+			_cycle_rule()
+		KEY_A:
+			_toggle_doors()
+		KEY_F:
+			_release_forklifts()
 		KEY_C:
 			if selected >= 0:
-				_send_selected()
-		KEY_F:
-			if selected >= 0:
-				sim.assign_forklift(sim.forklifts[selected], -1)
-				_say("F%d works for every route again" % (selected + 1))
-			else:
-				sim.forklift_routes.clear()
-				_say("All forklifts work for every route again")
-		KEY_G:
-			door_mode = DOOR_MODES[(DOOR_MODES.find(door_mode) + 1) % DOOR_MODES.size()]
-			sim.auto_doors = door_mode != "manual"
-			if sim.auto_doors:
-				sim.door_strategy = _door_strategy()
-			_say("Doors: " + _door_title())
-		KEY_TAB:
-			rule_name = DispatchRules.NAMES[(DispatchRules.NAMES.find(rule_name) + 1) % DispatchRules.NAMES.size()]
-			sim.dispatch_rule = DispatchRules.make(rule_name)
-			_say("Dispatch rule: " + DispatchRules.TITLES[rule_name])
-		KEY_N:
-			new_shift()
-		KEY_L:
-			difficulty = ScenarioConfig.DIFFICULTIES[(ScenarioConfig.DIFFICULTIES.find(difficulty) + 1) % ScenarioConfig.DIFFICULTIES.size()]
-			new_shift()
-		KEY_H:
-			_help = not _help
+				_charge(sim.forklifts[selected])
+		KEY_M:
+			_open_market()
+		KEY_R:
+			restart()
 		KEY_ESCAPE:
-			_select(-1)
-			selected_truck = ""
+			menu_requested.emit()
 		_:
 			return false
-	_update_hud()
 	return true
 
 
-func _click(screen: Vector2) -> bool:
-	if market_open:
-		return false
+func _click(screen: Vector2) -> void:
 	var point := _ground_point(screen)
 	var door := _door_at(point)
 	# With a forklift selected, the station and the doors come first: forklifts unload at the exit
 	# doors, so a click there would otherwise pick one of them.
-	if selected >= 0 and terminal.station.contains(point):
-		_send_selected()
-		return true
-	if selected >= 0 and door != null and (door.is_jammed or not door.inbound):
-		_door_action(door)
-		return true
+	if selected >= 0 and terminal.station.contains(point) and sim.config.events_enabled:
+		_charge(sim.forklifts[selected])
+		return
+	if door != null and door.is_jammed:
+		_repair(door)
+		return
+	if selected >= 0 and door != null and not door.inbound:
+		var f := sim.forklifts[selected]
+		sim.assign_forklift(f, door.id)
+		say("Forklift %d now serves route R%d" % [f.id + 1, door.id + 1])
+		clear_selection()
+		return
 	var picked := _pick_forklift(screen)
 	if picked >= 0:
-		_select(-1 if picked == selected else picked)
-		selected_truck = ""
-		return true
+		_click_forklift(picked)
+		return
 	var truck := traffic.pick_queued(-1, screen, get_viewport().get_camera_3d())
 	if truck != "":
-		selected_truck = truck
-		_select(-1)
-		_say("Truck %s selected: click a free delivery door to dock it" % truck.trim_prefix("i"))
-		return true
-	if door != null and _door_action(door):
-		return true
-	if point.distance_to(layout.cell_to_world(layout.market_cell)) < 5.0:
-		_open_market()
-		return true
-	_select(-1)  # a click on the floor clears the selection
-	selected_truck = ""
-	return false
-
-
-## What a click on a door does: repair a jam, dedicate the selected forklift to an exit door's
-## route, or dock the selected waiting truck at a delivery door. False when it does nothing.
-func _door_action(door: DockDoor) -> bool:
-	if door.is_jammed:
-		if sim.repair_door(door):
-			_say("Door repaired (%d cr)" % sim.config.door_repair_cost)
-		else:
-			_say("A door repair costs %d credits; you have %d" % [sim.config.door_repair_cost, sim.credits])
-	elif not door.inbound and selected >= 0:
-		sim.assign_forklift(sim.forklifts[selected], door.id)
-		_say("F%d now only carries pallets for route %d (F releases it)" % [selected + 1, door.id + 1])
-	elif door.inbound and selected_truck != "":
+		_on_truck_card(int(truck.trim_prefix("i")))
+		return
+	if door != null and door.inbound and selected_truck >= 0:
 		var waiting := _yard_truck(selected_truck)
 		if waiting != null and sim.request_dock(waiting, door):
-			_say("Truck %d docks at IN %d" % [waiting.id, door.id + 1])
-			selected_truck = ""
+			say("Truck %d docks at IN %d" % [waiting.id + 1, door.id + 1])
+			selected_truck = -1
 		else:
-			_say("IN %d is not free" % (door.id + 1))
+			say("IN %d is busy" % (door.id + 1))
+		return
+	if point.distance_to(layout.cell_to_world(layout.market_cell)) < 2.2:
+		_open_market()
+		return
+	clear_selection()
+
+
+## A yard card (or a waiting truck) was clicked: select that truck.
+func _on_truck_card(truck_id: int) -> void:
+	if sim == null or demo or market_open or paused:
+		return
+	selected = -1
+	_ring.visible = false
+	selected_truck = truck_id
+	say("Truck %d selected: click a free IN door" % (truck_id + 1))
+	_after_input()
+
+
+## First click selects a forklift; clicking it again returns it to the forklift rule.
+func _click_forklift(index: int) -> void:
+	selected_truck = -1
+	var f := sim.forklifts[index]
+	if index == selected:
+		sim.assign_forklift(f, -1)
+		clear_selection()
+		say("Forklift %d follows the rule again" % (f.id + 1))
+		return
+	selected = index
+	_ring.visible = true
+	var target := "an outbound truck"
+	if sim.config.events_enabled:
+		target = "the charger" if f.state == Forklift.State.DOWN else target + " or the charger"
+	say("Forklift %d selected: click %s" % [f.id + 1, target])
+
+
+func clear_selection() -> void:
+	selected = -1
+	selected_truck = -1
+	if _ring != null:
+		_ring.visible = false
+
+
+func _repair(door: DockDoor) -> void:
+	var door_name := ("IN %d" % (door.id + 1)) if door.inbound else ("R%d" % (door.id + 1))
+	var cost := sim.config.door_repair_cost
+	if sim.repair_door(door):
+		say("%s door repaired for %d credits" % [door_name, cost])
+		sounds.play("dock")
 	else:
-		return false
-	_update_hud()
-	return true
+		say("Repairing %s costs %d credits, you have %d" % [door_name, cost, sim.credits])
+
+
+## Sends a forklift to the charging station, paying credits.
+func _charge(f: Forklift) -> void:
+	clear_selection()
+	var price := sim.charge_price(f)
+	if sim.send_to_charger(f):
+		say("Forklift %d goes to the charger (%s: %d credits)" % [f.id + 1, "repair" if f.broken else "charge", price])
+	elif sim.credits < price:
+		say("Forklift %d needs %d credits, you have %d" % [f.id + 1, price, sim.credits])
+	else:
+		say("Forklift %d is already charging" % (f.id + 1))
+
+
+func _release_forklifts() -> void:
+	for f in sim.forklifts:
+		sim.assign_forklift(f, -1)
+	clear_selection()
+	say("All forklifts follow the rule again")
+
+
+func _cycle_rule() -> void:
+	var next: String = DispatchRules.NAMES[(DispatchRules.NAMES.find(sim.dispatch_rule.name) + 1) % DispatchRules.NAMES.size()]
+	sim.dispatch_rule = DispatchRules.make(next)
+	say("Forklifts now use rule: " + next)
+
+
+func _toggle_doors() -> void:
+	sim.auto_doors = not sim.auto_doors
+	selected_truck = -1
+	say("Doors: " + door_mode_text())
 
 
 func _open_market() -> void:
 	if not sim.config.events_enabled:
-		_say("The market needs random events")
+		say("The market needs random events on (credits)")
 		return
+	clear_selection()
 	market_open = true
-	_update_hud()
+	market_message = "Press 1, 2 or 3 to buy"
 
 
-func _select(index: int) -> void:
-	selected = index
-	if _ring != null:
-		_ring.visible = index >= 0
-	if _hud != null:
-		_update_hud()
+func _close_market() -> void:
+	market_open = false
+	_after_input()
 
 
-func _send_selected() -> void:
-	var f := sim.forklifts[selected]
-	var price := sim.charge_price(f)
-	if sim.send_to_charger(f):
-		_say("F%d %s to the charging station (%d cr)" % [f.id + 1, "goes after its delivery" if f.charge_requested else "sent", price])
-	elif f.charge_requested or f.state == Forklift.State.TO_CHARGER or f.state == Forklift.State.CHARGING:
-		_say("F%d is already going to charge" % (f.id + 1))
+func _buy(index: int) -> void:
+	var items := sim.market()
+	if index < 0 or index >= items.size() or not market_open:
+		return
+	var item: Dictionary = items[index]
+	if sim.upgrades[item.key] >= item.limit:
+		market_message = item.name + " is sold out"
+	elif sim.buy(item.key):
+		market_message = "Bought: " + item.name
+		sounds.play("load")
+		_play_events()  # a bought forklift joins at once
 	else:
-		_say("A %s costs %d credits; you have %d" % ["repair" if f.broken else "charge", price, sim.credits])
-	_update_hud()
+		market_message = "%s costs %d credits, you have %d" % [item.name, item.price, sim.credits]
+	_after_input()
 
 
-func _yard_truck(key: String) -> InboundTruck:
+func _yard_truck(truck_id: int) -> InboundTruck:
 	for t in sim.yard:
-		if _in_key(t.id) == key:
+		if t.id == truck_id:
 			return t
 	return null
 
 
-## The door nearest a floor point, inside the hall or out on its apron.
+## The door at a floor point: its cell inside the hall or its bay in the yard (with its truck).
 func _door_at(point: Vector3) -> DockDoor:
-	for door in sim.inbound_doors + sim.outbound_doors:
-		var at := layout.cell_to_world(door.position)
-		if absf(point.x - at.x) < 5.0 and absf(point.z - at.z) < 12.0:
-			return door
+	for d in sim.inbound_doors + sim.outbound_doors:
+		var at := layout.cell_to_world(d.position)
+		var out := -1.0 if d.inbound else 1.0
+		var depth := (point.z - at.z) * out  # metres out into the yard
+		if absf(point.x - at.x) < 2.6 and depth > -2.5 and depth < 24.0:
+			return d
 	return null
 
 
@@ -541,7 +752,7 @@ func _pick_forklift(screen: Vector2) -> int:
 	var best := -1
 	var best_d := PICK_PIXELS
 	for i in terminal.forklifts.size():
-		var p := terminal.forklifts[i].position + Vector3(0, 1.2, 0)
+		var p := terminal.forklifts[i].position + Vector3(0, 1.0, 0)
 		if camera.is_position_behind(p):
 			continue
 		var d := camera.unproject_position(p).distance_to(screen)
@@ -560,22 +771,55 @@ func _ground_point(screen: Vector2) -> Vector3:
 	return from + dir * (-from.y / dir.y)
 
 
-func _door_strategy() -> DoorStrategies.Strategy:
-	return DoorStrategies.make(door_mode if door_mode != "manual" else "greedy")
+# ------------------------------------------------------------------ texts for the HUD
 
 
-func _door_title() -> String:
-	return "manual (click a waiting truck, then a door)" if door_mode == "manual" else DoorStrategies.TITLES[door_mode]
+func say(text: String) -> void:
+	message = text
 
 
-# ------------------------------------------------------------------ HUD
+func door_mode_text() -> String:
+	return "auto (%s)" % sim.door_strategy.name if sim.auto_doors else "manual (you)"
+
+
+func selection_text() -> String:
+	if selected >= 0 and selected < sim.forklifts.size():
+		var f := sim.forklifts[selected]
+		var lines := ["Forklift %d" % (f.id + 1)]
+		if sim.config.events_enabled:
+			lines[0] += "  battery %d %%%s" % [roundi(sim.level(f) * 100.0), "  BROKEN" if f.broken else ""]
+		if sim.forklift_routes.has(f.id):
+			lines[0] += "  serves R%d" % (sim.forklift_routes[f.id] + 1)
+		lines.append("Click an exit door" + (" or the charger (C, %d cr)" % sim.charge_price(f) if sim.config.events_enabled else "") + "; click it again to free it")
+		return "\n".join(lines)
+	if selected_truck >= 0:
+		return "Truck %d selected: click a free IN door" % (selected_truck + 1)
+	return ""
+
+
+func help_lines() -> PackedStringArray:
+	var cfg := sim.config
+	var lines := PackedStringArray([
+		"Truck: click its card, then a free IN door",
+		"Forklift: click it, then an exit door" + (" or the charger" if cfg.events_enabled else ""),
+		"D forklift rule  |  A auto doors  |  F free forklifts",
+		"P pause  |  1 / 2 / 3 speed  |  R restart  |  Esc menu",
+	])
+	if cfg.events_enabled:
+		lines.append("Charge %d cr  |  forklift repair %d  |  click jammed door: %d" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
+		lines.append("M or click MARKET: buy speed, forklifts, batteries")
+	lines.append("View: arrows or right-drag, wheel zoom, Q / E turn")
+	return lines
+
+
+# ------------------------------------------------------------------ markers
 
 
 func _make_ring() -> void:
 	_ring = MeshInstance3D.new()
 	var torus := TorusMesh.new()
-	torus.inner_radius = 2.0
-	torus.outer_radius = 2.4
+	torus.inner_radius = 1.5
+	torus.outer_radius = 1.8
 	_ring.mesh = torus
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color8(255, 220, 40)
@@ -587,146 +831,41 @@ func _make_ring() -> void:
 	terminal.add_child(_ring)
 
 
-func _panel(at: Vector2) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.position = at
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.09, 0.11, 0.82)
-	style.set_content_margin_all(10)
-	style.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", style)
-	return panel
+func _make_marks() -> void:
+	_mark_material = StandardMaterial3D.new()
+	_mark_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mark_material.albedo_color = Color8(255, 200, 40)
+	_mark_material.no_depth_test = true
+	_mark_material.render_priority = 2
 
 
-func _make_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var top := _panel(Vector2(12, 12))
-	layer.add_child(top)
-	_hud = Label.new()
-	_hud.add_theme_font_size_override("font_size", 15)
-	top.add_child(_hud)
-	var side := _panel(Vector2.ZERO)
-	side.anchor_left = 1.0
-	side.anchor_right = 1.0
-	side.offset_left = -330
-	side.offset_right = -12
-	side.offset_top = 12
-	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	layer.add_child(side)
-	_side = Label.new()
-	_side.add_theme_font_size_override("font_size", 13)
-	side.add_child(_side)
-	_news = Label.new()
-	_news.add_theme_font_size_override("font_size", 15)
-	_news.add_theme_color_override("font_color", Color8(255, 226, 120))
-	_news.add_theme_color_override("font_outline_color", Color.BLACK)
-	_news.add_theme_constant_override("outline_size", 5)
-	_news.anchor_top = 1.0
-	_news.anchor_bottom = 1.0
-	_news.offset_left = 14
-	_news.offset_top = -130
-	_news.offset_bottom = -12
-	_news.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	layer.add_child(_news)
-	_centre = _panel(Vector2.ZERO)
-	_centre.set_anchors_preset(Control.PRESET_CENTER)
-	_centre.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_centre.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_centre.visible = false
-	layer.add_child(_centre)
-	_centre_text = Label.new()
-	_centre_text.add_theme_font_size_override("font_size", 17)
-	_centre.add_child(_centre_text)
-
-
-func _update_hud() -> void:
-	if sim == null or _hud == null:
-		return
-	var live := sim.live_kpis()
-	var grade := sim.grade()
-	var state := "PAUSED" if paused else ("x%d" % current_speed() if current_speed() > 0 else "")
-	if sim.finished:
-		state = "shift over"
-	var lines := PackedStringArray([
-		"DockFlow 3D  %s shift   %s   %s" % [DIFFICULTY_TITLES[difficulty], clock_text(sim.now), state],
-		"Credits %d    On time %.1f %%  (%d loaded, %d missed)" % [sim.credits, live.on_time_rate_pct, live.on_time, live.missed],
-		"Waiting trucks %d    Staging %d / %d    Forklifts busy %d %%" % [live.yard_queue, sim.staging.size(), sim.staging.capacity, roundi(live.utilisation_pct)],
-		"Grade %s  %s" % [grade.star_text, grade.title],
-		"Doors: %s    Dispatch: %s" % [_door_title(), DispatchRules.TITLES[rule_name]],
-	])
-	var goal := Grading.next_goal(grade)
-	if goal != "":
-		lines.append("Next: " + goal)
-	if selected >= 0:
-		var f := sim.forklifts[selected]
-		lines.append("F%d selected  battery %d %%%s%s" % [f.id + 1, roundi(sim.level(f) * 100.0), "  BROKEN" if f.broken else "",
-			"  route %d only" % (sim.forklift_routes[f.id] + 1) if sim.forklift_routes.has(f.id) else ""])
-		lines.append("Charging station or C: %s (%d cr)   exit door: that route only   F: release" % ["repair" if f.broken else "charge", sim.charge_price(f)])
-	elif selected_truck != "":
-		lines.append("Truck %s selected: click a free delivery door" % selected_truck.trim_prefix("i"))
-	_hud.text = "\n".join(lines)
-	_side.text = _help_text() if _help else "H: help"
-	_centre.visible = market_open or sim.finished
-	if market_open:
-		_centre_text.text = _market_text()
-	elif sim.finished:
-		_centre_text.text = _results_text()
-	var now := Time.get_ticks_msec()
-	_news_lines = _news_lines.filter(func(n: Dictionary) -> bool: return n.until > now)
-	var news := PackedStringArray()
-	for n in _news_lines.slice(-5):
-		news.append(n.text)
-	_news.text = "\n".join(news)
-
-
-func _help_text() -> String:
-	return "\n".join([
-		"Space  pause      + / -  speed",
-		"M  market      N  new shift      L  difficulty",
-		"G  door assignment      Tab  dispatch rule",
-		"Click a forklift, then:",
-		"   the charging station or C: charge, repair",
-		"   an exit door: carry only that route",
-		"   F: release it        Esc: clear",
-		"Click a jammed door: repair it",
-		"Click a waiting truck, then a delivery door",
-		"Camera: W A S D, Q E turn, wheel zoom",
-		"H  hide this help",
-	])
-
-
-func _market_text() -> String:
-	var lines := PackedStringArray(["MARKET   (the clock stops while you shop)", "Credits: %d" % sim.credits, ""])
-	var items := sim.market()
-	for i in items.size():
-		var item: Dictionary = items[i]
-		var stock := "sold out" if sim.upgrades[item.key] >= item.limit else "%d cr" % item.price
-		lines.append("%d   %s  (%s)" % [i + 1, item.name, stock])
-		lines.append("     " + item.description)
-	lines.append("")
-	lines.append("Press 1, 2 or 3 to buy.  M or Esc: back to work")
-	return "\n".join(lines)
-
-
-func _results_text() -> String:
-	var r := sim.results()
-	var grade := sim.grade()
-	var lines := PackedStringArray([
-		"SHIFT OVER   %s   %s" % [grade.star_text, grade.title],
-		"",
-		"Pallets unloaded %d, loaded on time %d, missed %d, still in the hall %d" % [r.pallets_unloaded, r.pallets_loaded, r.pallets_missed, r.pallets_still_staged],
-		"On-time rate %.1f %%    trucks still waiting %d" % [r.on_time_rate_pct, sim.yard.size()],
-		"Average dwell %.1f min (95 %%: %.1f)    average yard wait %.1f min" % [r.avg_dwell_min, r.p95_dwell_min, r.avg_yard_wait_min],
-		"Forklift use %.1f %%    travel %.1f km    throughput %.1f pallets/h" % [r.forklift_utilisation_pct, r.travel_m / 1000.0, r.throughput_per_h],
-		"Score %.1f    credits earned %d, spent %d" % [r.score, sim.credits_earned, sim.credits_spent],
-		"",
-	])
-	lines.append_array(Grading.requirements())
-	lines.append("")
-	lines.append("N: new shift      L: next difficulty")
-	return "\n".join(lines)
-
-
-func _say(text: String, ms := 5000) -> void:
-	_news_lines.append({"text": text, "until": Time.get_ticks_msec() + ms})
+## The tutorial's pulsing frames round places in the hall (floor rectangles).
+func _update_marks() -> void:
+	var areas: Array[Rect2] = []
+	if tutorial and not demo:
+		areas = tutorial.world_areas()
+	var needed := areas.size() * 4
+	while _marks.size() < needed:
+		var bar := MeshInstance3D.new()
+		bar.mesh = BoxMesh.new()
+		bar.material_override = _mark_material
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		terminal.add_child(bar)
+		_marks.append(bar)
+	var t := absf(fmod(Time.get_ticks_msec() / 500.0, 2.0) - 1.0)
+	_mark_material.albedo_color = Color8(255, 150 + int(105 * t), 40)
+	for i in _marks.size():
+		_marks[i].visible = i < needed
+	for k in areas.size():
+		var r := areas[k]
+		var w := 0.35
+		var sides := [
+			[Vector3(r.get_center().x, 0.15, r.position.y), Vector3(r.size.x + w, 0.12, w)],
+			[Vector3(r.get_center().x, 0.15, r.end.y), Vector3(r.size.x + w, 0.12, w)],
+			[Vector3(r.position.x, 0.15, r.get_center().y), Vector3(w, 0.12, r.size.y + w)],
+			[Vector3(r.end.x, 0.15, r.get_center().y), Vector3(w, 0.12, r.size.y + w)],
+		]
+		for j in 4:
+			var bar := _marks[k * 4 + j]
+			bar.position = sides[j][0]
+			(bar.mesh as BoxMesh).size = sides[j][1]

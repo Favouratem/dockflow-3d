@@ -242,12 +242,14 @@ func test_start_equals_goal_and_unreachable() -> void:
 	check(Pathfinder.bfs(blocked, Vector2i(1, 1), Vector2i(0, 0)).is_empty())
 
 
-func test_the_hall_connects_every_door_slot_home_and_the_charger() -> void:
-	var hall := TerminalLayout.hall()
+func test_the_game_layout_connects_every_door_slot_home_and_the_charger() -> void:
+	var hall := TerminalLayout.new(4, 4, 24)
 	var paths := Pathfinder.new(hall.walkable)
 	var start := hall.inbound_doors[0]
 	var cells: Array[Vector2i] = []
 	cells.append_array(hall.inbound_doors + hall.outbound_doors + hall.staging_cells + hall.forklift_homes)
 	cells.append(hall.charger_cell)
+	cells.append(hall.market_cell)
+	check(hall.width == 15 and hall.height == 16 and hall.pillars.size() == 8, "%d x %d" % [hall.width, hall.height])
 	for cell in cells:
 		check(paths.distance(start, cell) >= 0, "%s unreachable" % cell)

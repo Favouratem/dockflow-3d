@@ -1,5 +1,5 @@
 extends SceneTree
-## Plays full shifts of the 3D game's presets on the hall, headless, and prints the KPIs, so the
+## Plays full shifts of the 3D game's presets, headless, and prints the KPIs, so the
 ## presets can be tuned. A simple player sends forklifts to charge below 15 % and repairs jammed doors;
 ## calm turns the random events off.
 ##   godot --headless --path . --script res://tools/balance.gd [-- seeds=3] [calm]
@@ -12,12 +12,11 @@ func _init() -> void:
 			seeds = int(arg.trim_prefix("seeds="))
 		elif arg == "calm":
 			random_events = false
-	var hall := TerminalLayout.hall()
 	for difficulty in ScenarioConfig.DIFFICULTIES:
 		for pair in [["greedy", "edd"], ["fcfs", "fifo"]]:
 			for s in seeds:
 				var started := Time.get_ticks_msec()
-				var sim := Simulation.new(ScenarioConfig.game(difficulty, s + 1), DoorStrategies.make(pair[0]), DispatchRules.make(pair[1]), hall)
+				var sim := Simulation.new(ScenarioConfig.game(difficulty, s + 1), DoorStrategies.make(pair[0]), DispatchRules.make(pair[1]))
 				sim.random_events = random_events
 				while not sim.finished:
 					sim.step()

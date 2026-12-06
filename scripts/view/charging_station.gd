@@ -4,7 +4,8 @@ extends Node3D
 ## FORKLIFT CHARGING STATION sign, two charging points (the 2D game's charger_slots) with charger
 ## units, live screens and cables, a queue in front, the CHARGING STATION RULES board, a
 ## CHARGING OVERVIEW monitor with every forklift's battery, hazard stripes, bollards, a fire
-## extinguisher and plants. It stands on layout.charger_area with its open side facing +Z.
+## extinguisher. It is built in its own frame (open side towards +Z) on AREA, then scaled by SCALE and
+## turned to stand against the hall's east wall at the charger cell, facing into the hall.
 ## update(sim) refreshes the screens; spot_position() tells SimView where forklifts park.
 
 const CHARCOAL := Color8(44, 46, 52)
@@ -20,10 +21,11 @@ const HEIGHT := 4.5
 const BAY_SPACING := 3.5
 const ENERGY_CELL := "res://assets/fab/energy_cell/scene.gltf"
 const EMERGENCY_LIGHT := "res://assets/fab/emergency_light/scene.gltf"
-const BUSHES := "res://assets/fab/bushes/scene.gltf"
+const AREA := Rect2(-6.0, -2.5, 12.0, 5.0)  ## footprint in its own frame, before SCALE
+const SCALE := 0.55  ## the 2D charger is one cell: the station shrinks to fit the end of its row
 const RULES := ["1. Park correctly", "2. Connect charger", "3. Check status", "4. Do not disconnect\n    while charging"]
 
-var area: Rect2  ## footprint in metres (x, z)
+var area: Rect2  ## footprint in its own frame (x, z)
 var _unit_screens: Array[Label3D] = []
 var _cables: Array[Node3D] = []
 var _beacons: Array[OmniLight3D] = []
@@ -33,9 +35,11 @@ var _bars: Array[Node3D] = []  ## each scales from its left end; its child is th
 
 
 func build(layout: TerminalLayout) -> void:
-	var s := TerminalLayout.CELL_SIZE
-	var r := layout.charger_area
-	area = Rect2(r.position.x * s, r.position.y * s, r.size.x * s, r.size.y * s)
+	area = AREA
+	scale = Vector3.ONE * SCALE
+	rotation.y = -PI / 2.0  # its front (+Z) faces west, into the hall
+	var wall_face := (layout.width - 0.5) * TerminalLayout.CELL_SIZE - 0.3
+	position = Vector3(wall_face + area.position.y * SCALE, 0, layout.cell_to_world(layout.charger_cell).z)
 	_floor()
 	_structure()
 	_sign()
@@ -50,19 +54,24 @@ func build(layout: TerminalLayout) -> void:
 ## Where a forklift stands at station spot n (see Simulation.station_spot): the charging points under
 ## the canopy, forks to the back wall, then the queue in front.
 func spot_position(spot: int) -> Vector3:
-	if spot < SLOTS:
-		return _bay_centre(spot) + Vector3(0, 0, 0.6)
-	var place := spot - SLOTS
-	return Vector3(area.position.x + 2.5 + place * 3.5, 0, area.end.y + 4.5)
+	return transform * _local_spot(spot)
 
 
 func spot_yaw(spot: int) -> float:
-	return PI if spot < SLOTS else 0.0  # forks (+Z of the model) to the back wall
+	return (PI if spot < SLOTS else 0.0) + rotation.y  # forks (+Z of the model) to the back wall
 
 
 ## True if a floor point is on the station or just in front of it (clicks).
 func contains(point: Vector3) -> bool:
-	return area.grow(2.5).has_point(Vector2(point.x, point.z))
+	var local := transform.affine_inverse() * point
+	return area.grow(2.5).has_point(Vector2(local.x, local.z))
+
+
+func _local_spot(spot: int) -> Vector3:
+	if spot < SLOTS:
+		return _bay_centre(spot) + Vector3(0, 0, 0.6)
+	var place := spot - SLOTS
+	return Vector3(area.position.x + 2.5 + place * 3.5, 0, area.end.y + 4.5)
 
 
 ## Refreshes the charger screens, cables, beacons and the overview monitor.
@@ -113,7 +122,7 @@ func update(sim: Simulation) -> void:
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera and _roof:
-		_roof.visible = camera.size > 60.0  # isometric cutaway close up
+		_roof.visible = camera.size > 30.0  # isometric cutaway close up
 
 
 # ------------------------------------------------------------------ parts
@@ -312,8 +321,8 @@ func _overview_monitor() -> void:
 
 ## The waiting line in front: a yellow box marked WAIT for forklifts beyond the charging points.
 func _queue_marking() -> void:
-	var first := spot_position(SLOTS)
-	var last := spot_position(SLOTS + 2)
+	var first := _local_spot(SLOTS)
+	var last := _local_spot(SLOTS + 2)
 	var c := (first + last) / 2.0
 	var width := last.x - first.x + 3.0
 	for dz in [-2.1, 2.1]:
@@ -347,13 +356,6 @@ func _safety() -> void:
 			ring.material_override = Models.material(Color.BLACK)
 			ring.position = at + Vector3(0, band, 0)
 			add_child(ring)
-	# Potted plants either side of the front, from the Fab bush pack.
-	for side in [-1.0, 1.0]:
-		var pot_at := Vector3(area.position.x - 1.4 if side < 0 else area.end.x + 1.4, 0, area.end.y - 1.4)
-		_box(pot_at, Vector3(0.6, 0.55, 0.6), Color8(232, 232, 228))
-		var bush := Models.part(BUSHES, "BushFlowerSmall" if side < 0 else "BushSmall", 0.9)
-		bush.position = pot_at + Vector3(0, 0.5, 0)
-		add_child(bush)
 
 
 # ------------------------------------------------------------------ helpers

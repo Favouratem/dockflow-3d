@@ -4,8 +4,8 @@ extends Node3D
 ## Each vehicle drives one street at a time in its right-hand lane, sometimes turns onto a
 ## crossing street, keeps a gap to the vehicle ahead, and goes round the roundabouts.
 
-@export var cars := 46
-@export var buses := 6
+@export var cars := 16
+@export var buses := 2
 
 const CAR_MODELS := ["Cars/CAR_03", "Cars/Car_04", "Cars/CAR_03_2", "Cars/Car_04_3", "Cars/CAR_03_1_2"]
 const BUS_COLOURS := [Color8(206, 44, 44), Color8(40, 110, 200)]

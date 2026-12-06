@@ -110,8 +110,8 @@ func test_door_cost_counts_pallets_times_distance() -> void:
 	check(sim.door_cost(truck, door) == expected)
 
 
-func test_the_hall_runs_a_game_shift() -> void:
-	var sim := Simulation.new(ScenarioConfig.game("normal", 1), DoorStrategies.make("greedy"), DispatchRules.make("edd"), TerminalLayout.hall())
+func test_a_game_shift_runs() -> void:
+	var sim := Simulation.new(ScenarioConfig.game("normal", 1), DoorStrategies.make("greedy"), DispatchRules.make("edd"))
 	sim.random_events = false
 	for i in 3 * 3600:
 		sim.step()
