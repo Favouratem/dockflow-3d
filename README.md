@@ -212,23 +212,22 @@ The scene uses these Fab packs, kept in `assets/fab/` and stored with Git LFS:
 
 | Pack | Folder | Used for |
 |---|---|---|
-| Warehouse assets bundle (low poly) | `assets/fab/warehouse` | walls, garage doors, pillars, forklifts, pallets, boxes |
+| Warehouse assets bundle (low poly) | `assets/fab/warehouse` | walls, windows, garage doors, forklifts, hand pallet trucks, pallets, boxes, shelves |
 | Simpoly Trucks Pack | `assets/fab/trucks` | semi trucks with trailers at the doors |
-| Free Modular Roads Starter | `assets/fab/roads` | the roads and sidewalks |
+| Free Modular Roads Starter | (source only) | the asphalt and paving surfaces in `assets/fab/materials` |
 | Cartoon Lowpoly Small City Free Pack | `assets/fab/city` | houses, trees, cars (scaled 3x) |
 | City Props Collection vol. 1 | `assets/fab/props` | street lights, benches, bins, hydrants, post boxes |
 | Water fountain (tiered) | `assets/fab/fountain` | fountains in the parks and roundabouts |
-| Rain drops circles | `assets/fab/rain` | kept for the weather, later |
+| Rain drops circles | `assets/fab/rain` | the raindrop texture of the rain |
 | Lighthouse | `assets/fab/lighthouse` | the lighthouse on the lake |
 | Stylized Energy Cell | `assets/fab/energy_cell` | the battery icon on the charging station sign |
 | Emergency Light | `assets/fab/emergency_light` | beacons on the charger units |
-| Trees and bush Pack (low poly) | `assets/fab/bushes` | potted plants at the charging station |
-| Grass Flowers, Uncut Grass, Brick, Stone, 10 2K Space PBR (metal panel), two Concrete Floor sets | `assets/fab/materials` | ground, lawns, brick walls, the hall floor, the yard concrete, the lighthouse island (1024 px copies) |
+| Grass Flowers, Uncut Grass, Brick, Stone, two Concrete Floor sets | `assets/fab/materials` | ground, lawns, brick walls, the hall floor, the yard concrete, the lighthouse island (1024 px copies) |
 
 They are under the Fab Standard License: use in the game is allowed, but the raw files may not be
 redistributed, so keep this repository private. `tools/copy_fab_assets.ps1` copies the packs again
 from the Epic Games Launcher's Fab library, and `tools/copy_fab_materials.py` copies the surface
-textures (scaled down to 1024 px, softened and toned towards a plain colour so they read flat) and the extra models (lighthouse, energy cell, emergency light, bushes). The warehouse pack was downloaded without its textures,
+textures (scaled down to 1024 px, softened and toned towards a plain colour so they read flat) and the extra models (lighthouse, energy cell, emergency light). Only the files the game uses are kept. The warehouse pack was downloaded without its textures,
 so `scripts/view/models.gd` gives its meshes flat colours.
 
 `scripts/view/models.gd` loads the packs; `terminal_view.gd` builds the hall; `surroundings.gd` the

@@ -6,13 +6,11 @@ extends RefCounted
 
 const WAREHOUSE := "res://assets/fab/warehouse/"
 const TRUCKS := "res://assets/fab/trucks/scene.gltf"
-const ROADS := "res://assets/fab/roads/"
 const CITY := "res://assets/fab/city/source/Small City_Free_Pack.fbx"
 const CITY_SCALE := 3.0  # the city pack is modelled at about 1:3
 const TRUCK_LENGTH := 18.0  ## a real tractor and trailer; the pack's trucks are 11.45 m
 const PROPS := "res://assets/fab/props/CityPropsCollection.fbx"
 const FOUNTAIN := "res://assets/fab/fountain/fountain.gltf"
-const RAIN := "res://assets/fab/rain/scene.gltf"  ## for the weather, later
 
 ## The warehouse pack came without its textures, so its meshes get flat colours.
 const CONCRETE := Color8(196, 192, 184)
@@ -81,11 +79,6 @@ static func truck(colour: String) -> Node3D:
 	return outer
 
 
-## A road kit piece: origin at its corner as modelled, top surface at y = -0.15.
-static func road(file: String) -> Node3D:
-	return scene(ROADS + file + ".gltf")
-
-
 ## A named group from the city pack (Block_1 ... Block_4, Cars/Car_08, Block_4/Trees ...), scaled up.
 static func city(node_path: String) -> Node3D:
 	if _city == null:
@@ -119,24 +112,6 @@ static func prop(prop_name: String) -> Node3D:
 	holder.basis = _props.basis
 	var outer := Node3D.new()
 	outer.add_child(holder)
-	return pivot(outer)
-
-
-## A named node from a model scene (a bush from a pack ...), scaled to `height` metres tall.
-static func part(scene_path: String, node_name: String, height: float) -> Node3D:
-	var model := scene(scene_path)
-	var source: Node3D = model.find_child(node_name, true, false) if model else null
-	if source == null:
-		push_warning("%s has no %s" % [scene_path, node_name])
-		return Node3D.new()
-	var copy: Node3D = source.duplicate()
-	copy.transform = Transform3D(_world_basis(source), Vector3.ZERO)
-	var holder := Node3D.new()
-	holder.add_child(copy)
-	holder.scale = Vector3.ONE * (height / maxf(bounds(holder).size.y, 0.001))
-	var outer := Node3D.new()
-	outer.add_child(holder)
-	model.free()
 	return pivot(outer)
 
 

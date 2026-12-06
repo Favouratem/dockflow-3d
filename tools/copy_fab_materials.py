@@ -9,6 +9,7 @@ The packs are under the Fab Standard License: keep the repository private.
 
     python tools/copy_fab_materials.py [vault]
 """
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -19,9 +20,9 @@ VAULT = Path(sys.argv[1] if len(sys.argv) > 1 else r"C:\ProgramData\Epic\EpicGam
 DEST = Path(__file__).resolve().parent.parent / "assets" / "fab"
 SIZE = 1024
 
-# The road kit's folder path is too long for Windows: its textures are read from the copy that
-# tools/copy_fab_assets.ps1 puts in assets/fab/roads (an absolute path replaces VAULT).
-ROAD_TEXTURES = str(DEST / "roads" / "Textures")
+# The road kit's folder path is too long for Windows: its textures are read from the temporary copy
+# that tools/copy_fab_assets.ps1 makes (an absolute path replaces VAULT).
+ROAD_TEXTURES = str(Path(os.environ.get("TEMP", "/tmp")) / "dockflow_road_textures")
 # material name -> (pack texture folder, {output name: source file})
 MATERIALS = {
     "grass_flowers": ("Grass_Flowers-Tex-59fd5c23/gltf/converted/grassflowers_tex_gltf_extracted/textures",
@@ -32,8 +33,6 @@ MATERIALS = {
               {"albedo": "Box_Shader1_baseColor.png", "normal": "Box_Shader1_normal.png"}),
     "stone": ("Stone_PBR_Shader-b25d7b44/gltf/converted/stone_pbr_shader_gltf_extracted/textures",
               {"albedo": "Box_Shader1_baseColor.png", "normal": "Box_Shader1_normal.png"}),
-    "metal_panel": ("10_2K_Space_PBR_Textures_-_FREE-bb91cea7/gltf/converted/10_2k_space_pbr_textures_extracted/textures",
-                    {"albedo": "Metalpanel_baseColor.png", "normal": "Metalpanel_normal.png"}),
     "hall_floor": ("Concrete_Floor-b62711fb/gltf/high/concrete_floor_udkncdwg__extracted/Textures",
                    {"albedo": "T_udkncdwg_4K_B.png", "normal": "T_udkncdwg_4K_N.png"}),
     "yard_concrete": ("Concrete_Floor-2b7d99f7/gltf/high/concrete_floor_uhroebug__extracted/Textures",
@@ -42,14 +41,13 @@ MATERIALS = {
     "paving": (ROAD_TEXTURES, {"albedo": "T_Street_Paving_BC.png", "normal": "T_Street_Paving_N.png"}),
 }
 # How much of each surface's detail is kept (1 = as in the pack): lower is plainer.
-PLAIN = {"grass_flowers": 0.45, "lawn": 0.45, "brick": 0.6, "stone": 0.45, "metal_panel": 0.5,
+PLAIN = {"grass_flowers": 0.45, "lawn": 0.45, "brick": 0.6, "stone": 0.45,
          "hall_floor": 0.5, "yard_concrete": 0.6, "asphalt": 0.5, "paving": 0.55}
 # model folder -> pack folder, copied whole
 MODELS = {
     "lighthouse": "Lighthouse-42454f1c/gltf/converted/lighthouse_gltf_extracted",
     "energy_cell": "Stylized_Energy_Cell-8b6970ce/gltf/converted/stylized_energy_cell_glt_extracted",
     "emergency_light": "Emergency_Light-a8644426/gltf/converted/emergency_light_gltf_extracted",
-    "bushes": "Trees_and_bush_Pack_LOWPOLY-56107089/gltf/converted/trees_and_bush_pack_lowp_extracted",
 }
 MODEL_TEXTURE_SIZE = 1024  # model textures above this are scaled down in place (same name and format)
 

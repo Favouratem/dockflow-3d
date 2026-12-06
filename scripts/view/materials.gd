@@ -93,7 +93,7 @@ static func set_night(amount: float) -> void:
 	RenderingServer.global_shader_parameter_set(&"night", amount)
 
 
-## A textured surface (stone, metal_panel ...) laid in world space, with its normal map.
+## A textured surface (stone, paving ...) laid in world space, with its normal map.
 static func surface(surface_name: String, tint := Color.WHITE, scale := 0.25) -> StandardMaterial3D:
 	var key := "surface %s %s %.3f" % [surface_name, tint.to_html(), scale]
 	if not _cache.has(key):
