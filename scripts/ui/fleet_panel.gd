@@ -169,6 +169,8 @@ static func health_text(sim: Simulation, f: Forklift) -> Array:
 static func status(sim: Simulation, f: Forklift) -> Array:
 	if f.injured:
 		return ["Hurt", BAD]
+	if f.waiting_at_door:
+		return ["Stuck", BAD]
 	match f.state:
 		Forklift.State.DOWN:
 			return ["Broken" if f.broken else "Flat", BAD]
@@ -196,6 +198,8 @@ static func location(sim: Simulation, f: Forklift) -> String:
 		return "Charging station"
 	if f.state == Forklift.State.ON_BREAK:
 		return "Break bay %d" % (f.id + 1)
+	if f.waiting_at_door and f.carried != null:
+		return "Stuck at %s" % sim.door_name(sim.outbound_doors[f.carried.route])
 	if f.position == f.home:
 		return "Bay %d" % (f.id + 1)
 	var near: DockDoor = null
@@ -225,6 +229,11 @@ static func alerts(sim: Simulation) -> Array[Dictionary]:
 			var health: Array = health_text(sim, f)
 			bad.append({"forklift": i, "text": "%s - Driver hurt" % who, "when": str(health[0]).trim_prefix("Injured: "), "colour": BAD})
 			continue
+		if f.waiting_at_door and f.carried != null:
+			var door := sim.outbound_doors[f.carried.route]
+			bad.append({"forklift": i, "text": "%s - Stuck at %s, R%d pallet" % [who, sim.door_name(door), door.id + 1],
+				"when": "on fire" if door.burning else "click door", "colour": BAD})
+			continue
 		if f.state == Forklift.State.DOWN:
 			if f.broken:
 				bad.append({"forklift": i, "text": "%s - Broken down" % who, "when": "repair %d cr" % sim.config.repair_cost, "colour": BAD})
@@ -245,6 +254,11 @@ static func alerts(sim: Simulation) -> Array[Dictionary]:
 		elif door.is_jammed:
 			warn.append({"forklift": -1, "text": "%s door jammed" % sim.door_name(door), "when": "repair %d cr" % sim.config.door_repair_cost, "colour": WARN})
 	return bad + warn + info
+
+
+## Pallets the forklift has loaded this shift, all kinds.
+static func moved(f: Forklift) -> int:
+	return f.moved_normal + f.moved_priority + f.moved_cold
 
 
 ## The dashboard's name for a forklift: FLK-001.

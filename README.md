@@ -65,7 +65,7 @@ screen has a Replay button for the shift just played.
 | B | Send the selected forklift's driver on break now |
 | J | Slide the view to the last alert (fire, jam, breakdown, hurt driver, thieves) |
 | G | Follow the selected forklift (pan to stop) |
-| K | The fleet dashboard (the clock stops while it is open): KPI tiles (fleet ready, idle forklifts, average battery, alerts), the fleet overview with each forklift's status, battery and location, a live camera on the chosen forklift (Up / Down or click a row; G follow, C charge, B break), battery bands, the operator, maintenance alerts and pallets moved per hour. K or Esc closes it |
+| K | The fleet dashboard, printed as the front page of an old illustrated paper, "The DockFlow Gazette" (the clock stops while it is open): the fleet at a glance, the battery report, dock activity and the day's tally; a live view of the chosen forklift as a hand-tinted engraving (Up / Down or click a register row; G follow, C charge, B break); the operator and the notices; and the fleet register: each forklift's status, location, battery, pallets loaded by kind (plain, priority, chilled), breaks taken, times its driver was hurt and times it was stuck at a closed exit door with a pallet for that door. K or Esc closes it |
 | Shift+K | Hide or show the fleet overview along the bottom: each forklift's status dot, task, battery, operator (break due, tired, on break) and health, and the weather; click a name to select that forklift, View all opens the dashboard |
 | M, or click the MARKET kiosk | The market (the clock stops): 1 turbo motors, 2 extra forklift, 3 long-life batteries, 4 yard floodlights (late shift only) |
 | R | Restart the shift |

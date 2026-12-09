@@ -282,3 +282,48 @@ func test_the_fleet_dashboard_helpers() -> void:
 	check(FleetDashboard.shift_name(6, 8 * 3600) == "Day shift 06:00 - 14:00")
 	check(FleetDashboard.shift_name(14, 8 * 3600) == "Late shift 14:00 - 22:00")
 	check(FleetDashboard.operator_name(0) != FleetDashboard.operator_name(1))
+
+
+func test_forklifts_keep_a_record_of_the_shift() -> void:
+	var sim := Simulation.new(ScenarioConfig.game("normal", 4))
+	for i in 1200:
+		sim.step()
+	# Jam the door a forklift is carrying a pallet to: it waits there with the pallet.
+	var carrier: Forklift = null
+	for i in 600:
+		for f in sim.forklifts:
+			if f.state == Forklift.State.TO_DROP and f.carried != null and not f.injured:
+				carrier = f
+		if carrier != null:
+			break
+		sim.step()
+	check(carrier != null, "someone carries a pallet")
+	var door := sim.outbound_doors[carrier.carried.route]
+	door.jammed_until = sim.now + 400
+	for i in 300:
+		sim.step()
+	check(carrier.door_stops == 1 and carrier.waiting_at_door, "stuck once at %s" % sim.door_name(door))
+	check(FleetPanel.status(sim, carrier)[0] == "Stuck" and FleetPanel.location(sim, carrier).begins_with("Stuck at"))
+	check(FleetPanel.alerts(sim).any(func(a: Dictionary) -> bool: return a.text.contains("Stuck")))
+	for i in 200:
+		sim.step()
+	check(not carrier.waiting_at_door and carrier.door_stops == 1, "free again once the door opens")
+	var moved := 0
+	for f in sim.forklifts:
+		check(FleetPanel.moved(f) == f.moved_normal + f.moved_priority + f.moved_cold)
+		moved += FleetPanel.moved(f)
+	check(moved == sim.kpi.loaded, "%d forklift loads, %d loaded" % [moved, sim.kpi.loaded])
+	var hurt := sim.forklifts[0]
+	sim.injure(hurt)
+	check(hurt.injuries == 1 and not hurt.waiting_at_door)
+	var rested: Forklift = null
+	for f in sim.forklifts:
+		if f != hurt and rested == null and sim.send_on_break(f):
+			rested = f
+	check(rested != null, "a driver can be sent on break")
+	var before := rested.breaks_taken
+	for i in 3000:
+		sim.step()
+		if rested.state == Forklift.State.ON_BREAK:
+			break
+	check(rested.breaks_taken >= before + 1, "break counted")

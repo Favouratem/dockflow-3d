@@ -25,6 +25,15 @@ var injured := false  ## the driver is hurt: the forklift waits for the ambulanc
 var home := Vector2i.ZERO  ## the forklift's bay, where its driver takes breaks
 var speed_pct := 100  ## cells per 100 seconds of driving
 var move_credit := 0  ## driving progress towards the next cell, in percent
+## 3D: the shift's record (the fleet dashboard): pallets loaded by kind, breaks taken, times the
+## driver was hurt, and times it was stuck at a closed (jammed or burning) exit door with a pallet for it.
+var moved_normal := 0
+var moved_priority := 0
+var moved_cold := 0
+var breaks_taken := 0
+var injuries := 0
+var door_stops := 0
+var waiting_at_door := false  ## stuck now at its pallet's closed exit door
 ## 3D only: the cells entered during the last step, for drawing the drive between steps.
 var moved: Array[Vector2i] = []
 
@@ -83,6 +92,7 @@ func reset() -> void:
 	carried = null
 	path = []
 	handling_left = 0
+	waiting_at_door = false
 	state = State.IDLE
 
 

@@ -415,6 +415,7 @@ func injure(forklift: Forklift) -> void:
 	forklift.down_until = -1
 	injured_forklift = forklift
 	ambulance_called_s = -1
+	forklift.injuries += 1
 	_log("DRIVER_INJURED", {"forklift_id": forklift.id})
 	notices.append("Forklift %d's driver is hurt! Click the HOSPITAL to call an ambulance (%d cr)" % [forklift.id + 1, config.ambulance_cost])
 
@@ -942,6 +943,7 @@ func _move_forklifts() -> void:
 				if forklift.advance():
 					forklift.state = Forklift.State.ON_BREAK
 					forklift.break_until = now + config.break_s
+					forklift.breaks_taken += 1
 					_log("BREAK_STARTED", {"forklift_id": forklift.id})
 				continue
 			Forklift.State.TO_CHARGER:
@@ -973,8 +975,17 @@ func _move_forklifts() -> void:
 			_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
 		else:
 			if outbound_doors[forklift.carried.route].blocked:
+				if not forklift.waiting_at_door:
+					forklift.waiting_at_door = true
+					forklift.door_stops += 1
 				continue  # waits at the jammed or burning door, pallet on the forks
 			var pallet := forklift.drop()
+			if pallet.priority:
+				forklift.moved_priority += 1
+			elif pallet.cold:
+				forklift.moved_cold += 1
+			else:
+				forklift.moved_normal += 1
 			var truck := outbound_truck(pallet.route)
 			truck.load(pallet, now)
 			kpi.loaded += 1
