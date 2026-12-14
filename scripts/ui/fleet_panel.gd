@@ -213,7 +213,7 @@ static func location(sim: Simulation, f: Forklift) -> String:
 		return "%s dock" % sim.door_name(near)
 	if sim.layout != null and f.position in sim.layout.staging_cells:
 		return "Staging"
-	return "Quay" if sim is HarbourSim else "Hall floor"
+	return (sim as HarbourSim).words.floor if sim is HarbourSim else "Hall floor"
 
 
 ## What needs the manager now, worst first: [{forklift (index or -1), text, when, colour}].

@@ -91,6 +91,10 @@ class QuayArea:
 
 
 var quay: QuayArea
+## What things are called here, for the panels and messages (RailSim has its own).
+var words := {"carrier": "Ship", "carriers": "ships", "waiting": "At anchor", "machine": "the crane", "bay": "a van bay",
+	"berth": "The berth is taken", "docks": "Ship %d moors at the quay", "dwell": "ship in port", "wait": "wait at anchor",
+	"title": "Harbour", "floor": "Quay"}
 var moor_left := 0  ## seconds until the ship is tied up and the crane can start
 var lift_left := 0  ## seconds left of the crane's lift; 0 between lifts
 var lift_total := 1
@@ -125,6 +129,15 @@ func _ships() -> Array[InboundTruck]:
 		out.append(InboundTruck.new(out.size(), int(t), cargo))
 		t += config.mean_interarrival_s * rng.randf_range(0.85, 1.15)
 	return out
+
+
+## Seconds between two departures on a route, and what one takes.
+func interval(_route: int) -> int:
+	return config.departure_interval_s
+
+
+func capacity(_route: int) -> int:
+	return config.van_capacity
 
 
 func van(route: int) -> Van:
@@ -172,6 +185,15 @@ func door_name(door: DockDoor) -> String:
 	return "the crane" if door.inbound else "van bay R%d" % (door.id + 1)
 
 
+## What needs the player's attention here, for the HUD's banner.
+func alert() -> String:
+	if inbound_doors[0].is_jammed:
+		return "The crane broke down!  Click it to repair it (%d cr), or wait %s" % [config.door_repair_cost, _mmss(inbound_doors[0].jammed_until - now)]
+	if gusting:
+		return "Strong wind: the crane stands still for %s" % _mmss(gust_until - now)
+	return "The landing squares are full: the crane waits" if holding else ""
+
+
 func jam_door(door: DockDoor, duration_s: int) -> void:
 	super(door, duration_s)
 	notices[-1] = "%s Click it to repair (%d cr)" % ["The crane broke down!" if door.inbound else "Van bay R%d is blocked!" % (door.id + 1), config.door_repair_cost]
@@ -192,10 +214,11 @@ func buy(key: String) -> bool:
 		return super(key)
 	if not can_buy(key):
 		return false
-	_spend(config.crane_upgrade_cost)
+	var item: Dictionary = market().filter(func(i: Dictionary) -> bool: return i.key == key)[0]
+	_spend(item.price)
 	upgrades[CRANE] += 1
 	_log("CRANE_UPGRADE_BOUGHT")
-	notices.append("Bought: Faster crane")
+	notices.append("Bought: " + item.name)
 	return true
 
 
@@ -211,7 +234,7 @@ func _arrivals() -> void:
 				p.cold = not p.priority and roll <= config.priority_pct + config.cold_truck_pct
 		yard.append(truck)
 		_log("TRUCK_ARRIVED", {"truck_id": truck.id})
-		notices.append("Ship %d is in with %d pallets" % [truck.id + 1, truck.pallets.size()])
+		notices.append("%s %d is in with %d pallets" % [words.carrier, truck.id + 1, truck.pallets.size()])
 
 
 func _dock(truck: InboundTruck, door: DockDoor) -> void:
@@ -246,24 +269,32 @@ func _unload() -> void:
 	for i in load:
 		_land(ship.take_pallet(), door)
 	if ship.is_empty:
-		var leaving := ship
-		door.undock()
-		leaving.empty_s = now
-		kpi.dwell_times_s.append(now - leaving.arrival_s)
-		_log("TRUCK_EMPTY", {"truck_id": leaving.id, "door_id": door.id})
+		_release_ship(door)
 
 
-func _land(pallet: Pallet, door: DockDoor) -> void:
+func _release_ship(door: DockDoor) -> void:
+	var leaving := ship
+	door.undock()
+	leaving.empty_s = now
+	kpi.dwell_times_s.append(now - leaving.arrival_s)
+	_log("TRUCK_EMPTY", {"truck_id": leaving.id, "door_id": door.id})
+
+
+## Puts a pallet on a landing square (slot; -1 for any free one) and books it on its van.
+func _land(pallet: Pallet, door: DockDoor, slot := -1) -> void:
 	pallet.unloaded_s = now
 	pallet.leaves_s = van(pallet.route).deadline_s
 	if pallet.leaves_s - now < LATE_S:
-		pallet.leaves_s += config.departure_interval_s
+		pallet.leaves_s += interval(pallet.route)
 	pallet.due_s = pallet.leaves_s
 	if pallet.priority:
 		pallet.due_s -= config.priority_lead_s
 	if pallet.cold:
 		pallet.due_s = mini(pallet.due_s, now + config.cold_limit_s)
-	quay.land(pallet, now)
+	if slot >= 0:
+		quay.put(slot, pallet, now)
+	else:
+		quay.land(pallet, now)
 	kpi.unloaded += 1
 	_log("PALLET_UNLOADED", {"truck_id": ship.id, "pallet_id": pallet.id, "door_id": door.id})
 
@@ -307,7 +338,7 @@ func _dispatch() -> void:
 			continue
 		var pallet := dispatch_rule.select(forklift, loadable, self)
 		if pallet != null:
-			forklift.assign(pallet, path(forklift.position, staging.cell_of(pallet)), config.handling_time_s)
+			forklift.assign(pallet, path(forklift.position, staging.cell_of(pallet)), handling_time_s)
 
 
 ## Sends a forklift to move the nearest landed pallet to a staging square.
@@ -326,7 +357,7 @@ func _stow(forklift: Forklift, waiting: Array[Pallet]) -> bool:
 	var slot := quay.nearest_free(staging.cell_of(best), taken)
 	if slot < 0:
 		return false
-	forklift.assign(best, path(forklift.position, staging.cell_of(best)), config.handling_time_s)
+	forklift.assign(best, path(forklift.position, staging.cell_of(best)), handling_time_s)
 	forklift.stow_slot = slot
 	return true
 
@@ -337,7 +368,7 @@ func _pick(forklift: Forklift) -> void:
 		return
 	var pallet := forklift.target
 	staging.remove(pallet)
-	forklift.pick_up(pallet, path(forklift.position, quay.cells[forklift.stow_slot]), now, config.handling_time_s)
+	forklift.pick_up(pallet, path(forklift.position, quay.cells[forklift.stow_slot]), now, handling_time_s)
 	_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
 
 
@@ -367,7 +398,7 @@ func _drop_off(forklift: Forklift) -> void:
 
 func _new_outbound_truck(route: int, deadline_s: int) -> OutboundTruck:
 	var v := Van.new(_next_outbound_id, route, deadline_s)
-	v.capacity = config.van_capacity
+	v.capacity = capacity(route)
 	v.ready_s = now + config.van_gap_s if now > 0 else 0
 	_next_outbound_id += 1
 	return v
@@ -386,7 +417,7 @@ func _departures() -> void:
 			_leave_behind(route)
 		var next := v.deadline_s
 		if late or next <= now + config.van_gap_s:
-			next += config.departure_interval_s
+			next += interval(route)
 		door.dock(_new_outbound_truck(route, next))
 
 

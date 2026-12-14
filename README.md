@@ -106,6 +106,23 @@ with the 2D game's columns.
 - Strong wind stops the crane (3 times as often in rain), and it can break down: click it to repair it. The market sells
   a faster crane. There are no fires, accidents or thieves here. Batteries, breaks, special cargo and stars are as in the
   warehouse. The harbour has its own high scores and a short tutorial (T with the harbour chosen).
+
+**Rail terminal**: choose Place: rail terminal. It stands west of the town, at the end of the south main road.
+
+- Freight trains with four wagons bring the cargo. Each wagon has its own crew and its own three orange squares; a
+  wagon whose squares are full waits. One train stands at the platform, the next one waits at the signal.
+- R1 and R2 are 53 ft trucks (26 pallets, one an hour); R3 and R4 are vans (10 pallets, one every half hour).
+- Trains can run late, and a wagon's door can stick: click the train to repair it. The market sells bigger wagon crews.
+- It has its own high scores and a short tutorial (T), which also explains the protocols.
+
+**Forklift protocols**: in every shift, in every place, one of the four forklift rules is the best, drawn at random.
+
+- With the best rule (D changes it) the forklifts drive and handle twice as fast and every pallet earns 2 credits
+  instead of 1. Any other rule is the normal game. A rule settles for 10 minutes before the dashboard says whether it matches.
+- The clue under the rule fits two of the four rules.
+- Half way through the shift the shift manager comes in, studies the numbers and suggests a rule: Y uses it, N does
+  not. They are right 30 % of the time.
+- Shifts with protocols have their own high-score tables; the older scores are still on the high-scores page.
 - With door control on manual you choose the ship: click its card, then the crane.
 
 ## Folders
@@ -134,6 +151,12 @@ with the 2D game's columns.
   built once per scene: for a shift on another terminal `main.gd` loads the scene again (about 0.4 s). Check runs:
   `--layout=file.json`, `--custom=name`, `--editor`.
 
+- Protocols: `scripts/sim/protocol.gd` (the draw, the clue, the advice; off while `ScenarioConfig.protocol_seed` is 0) and
+  `scripts/ui/manager_panel.gd` (the drawn shift manager). Check run: `--protocol=n`.
+- Rail terminal: `scripts/sim/rail_sim.gd` (a `HarbourSim`), `scripts/sim/rail_layout.gd`, `scripts/view/rail_view.gd`,
+  `scripts/view/rail_traffic.gd`, `scripts/game/rail_tutorial.gd`. `scripts/view/rail_models.gd` uses
+  `assets/models/trains/locomotive.glb` and `wagon.glb` when they exist, simple shapes until then. Check runs: `--rail`,
+  `--rail-tutorial=n`, `--crane` (a stuck wagon door).
 - Harbour: `scripts/sim/harbour_sim.gd` (the rules, a `Simulation`), `scripts/sim/harbour_layout.gd` (the quay's floor
   plan and place), `scripts/view/quay_view.gd` (the quay and the crane), `scripts/view/harbour_traffic.gd` (ships and
   vans), `scripts/game/harbour_tutorial.gd`. `scripts/view/harbour_models.gd` holds the four vans, one per route

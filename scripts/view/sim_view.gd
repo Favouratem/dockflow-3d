@@ -106,6 +106,7 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 	hud.next_pressed.connect(func() -> void: if tutorial: tutorial.next_step())
 	hud.market_buy.connect(_buy)
 	hud.market_closed.connect(_close_market)
+	hud.manager_answered.connect(_on_manager_answer)
 	hud.resume_pressed.connect(func() -> void: paused = false)
 	for r in TerminalView.ROUTES:
 		var m := StandardMaterial3D.new()
@@ -119,7 +120,7 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 
 
 ## Starts a shift. options: difficulty, door (manual, fcfs, greedy, hungarian), rule, events (bool),
-## seed (-1 or missing: from the clock), tutorial (bool), demo (bool), speed (1, 2 or 4),
+## seed (-1 or missing: from the clock), protocol (the seed of the best forklift protocol; missing: random), tutorial (bool), demo (bool), speed (1, 2 or 4),
 ## start (the start hour: 6 or 14 for the late shift), weather ("", rain, snow or clear: all shift),
 ## custom (a CustomShift, instead of difficulty, events, start and weather), layout (the terminal's
 ## saved form, which main.gd builds the hall from), test (the editor's test run: not recorded),
@@ -139,7 +140,7 @@ func start(shift_options: Dictionary) -> void:
 	var config: ScenarioConfig
 	var at_quay := layout is HarbourLayout
 	if at_quay:
-		config = ScenarioConfig.harbour(difficulty, seed_value, options.get("events", true))
+		config = (ScenarioConfig.rail if layout is RailLayout else ScenarioConfig.harbour).call(difficulty, seed_value, options.get("events", true))
 		config.start_hour = options.get("start", 6)
 		config.forced_weather = options.get("weather", "")
 	elif options.has("custom"):
@@ -148,11 +149,16 @@ func start(shift_options: Dictionary) -> void:
 	else:
 		config = ScenarioConfig.game(difficulty, seed_value, options.get("events", true), options.get("start", 6))
 		config.forced_weather = options.get("weather", "")
+	if not demo and not options.get("tutorial", false) and options.get("replay", {}).is_empty() and not options.has("protocol"):
+		options.protocol = randi_range(1, 1 << 30)  # another best protocol every shift, whatever its seed
+	config.protocol_seed = options.get("protocol", 0)
 	config.inbound_doors = layout.inbound_doors.size()
 	config.outbound_doors = layout.outbound_doors.size()
 	config.staging_slots = layout.staging_cells.size()
 	var strategy := DoorStrategies.make("fcfs" if door == MANUAL else door)
-	harbour = HarbourSim.new(config, strategy, DispatchRules.make(rule), layout) if at_quay else null
+	harbour = null
+	if at_quay:
+		harbour = (RailSim if layout is RailLayout else HarbourSim).new(config, strategy, DispatchRules.make(rule), layout)
 	sim = harbour if at_quay else Simulation.new(config, strategy, DispatchRules.make(rule), layout)
 	if at_quay:
 		(traffic as HarbourTraffic).sim = harbour
@@ -167,7 +173,7 @@ func start(shift_options: Dictionary) -> void:
 	speed = options.get("speed", 1)
 	tutorial = null
 	if options.get("tutorial", false):
-		tutorial = HarbourTutorial.new(self) if at_quay else Tutorial.new(self)
+		tutorial = (RailTutorial if layout is RailLayout else HarbourTutorial).new(self) if at_quay else Tutorial.new(self)
 	if tutorial:
 		tutorial.begin()
 	record = not demo and tutorial == null and replay.is_empty() and not options.get("test", false)
@@ -187,7 +193,8 @@ func start(shift_options: Dictionary) -> void:
 	clear_selection()
 	message = ""
 	if door == MANUAL:
-		message = "Click a waiting ship, then the crane" if at_quay else "Click a waiting truck, then a free IN door"
+		message = "Click a waiting %s, then %s" % [String(harbour.words.carrier).to_lower(), harbour.words.machine] if at_quay else "Click a waiting truck, then a free IN door"
+	hud.manager.dismiss()
 	traffic.clear()
 	if brigade:
 		brigade.reset()
@@ -218,6 +225,7 @@ func restart() -> void:
 	var again := options.duplicate()
 	if not again.get("tutorial", false):
 		again.erase("seed")  # a new day, as the 2D game's restart
+		again.erase("protocol")
 	start(again)
 
 
@@ -311,11 +319,11 @@ func shift_title() -> String:
 		return "Test run"
 	if options.has("custom"):
 		return options.custom.get("name", "Custom")
-	return ("Harbour  |  " if harbour else "") + DIFFICULTY_TITLES.get(difficulty, "")
+	return (harbour.words.title + "  |  " if harbour else "") + DIFFICULTY_TITLES.get(difficulty, "")
 
 
 func truck_word() -> String:
-	return "Ship" if harbour else "Truck"
+	return harbour.words.carrier if harbour else "Truck"
 
 
 ## Leaves the shift for the menu: the log is closed and the scene keeps running as the demo.
@@ -357,6 +365,10 @@ func _play_events() -> void:
 		if cue != "":
 			_cues[cue] = true
 		match e.event:
+			"MANAGER_ADVICE":
+				if not demo:
+					hud.manager.present(sim, replay.is_empty())
+					_cues["depart"] = true
 			"DOCKED":
 				traffic.dock(-1, _in_key(e.truck_id), e.door_id, traffic.inbound_colour())
 				if selected_truck == e.truck_id:
@@ -601,7 +613,9 @@ func _make_door_labels() -> void:
 			label.outline_size = 12
 			label.no_depth_test = true
 			label.position = layout.cell_to_world(doors[i]) + Vector3(0, TerminalView.WALL_HEIGHT + 1.2, side * 1.0)
-			if layout is HarbourLayout:
+			if layout is RailLayout:
+				label.position = RailLayout.wagon_at(1) + Vector3(5.0, 7.5, 0) if side < 0 else layout.cell_to_world(doors[i]) + Vector3(0, 2.2, 22.0 if RailSim.is_truck(i) else 10.0)
+			elif layout is HarbourLayout:
 				label.position = HarbourLayout.berth() + Vector3(-9.0, QuayView.BOOM_Y + 1.0, 14.0) if side < 0 else layout.cell_to_world(doors[i]) + Vector3(0, 2.2, 10.0)
 			terminal.add_child(label)
 			_door_labels["%d:%d" % [side, i]] = label
@@ -616,9 +630,9 @@ func _update_door_labels() -> void:
 		label.text = "IN %d" % (d.id + 1) + ("  T%d: %d left" % [truck.id + 1, truck.pallets.size()] if truck != null else "")
 		label.modulate = Color8(150, 200, 255)
 		if harbour:
-			label.text = "CRANE: %s" % harbour.crane_text()
+			label.text = "%s: %s" % ["PLATFORM" if sim is RailSim else "CRANE", harbour.crane_text()]
 			if truck != null:
-				label.text += "\nShip %d: %d pallets left" % [truck.id + 1, truck.pallets.size()]
+				label.text += "\n%s %d: %d pallets left" % [harbour.words.carrier, truck.id + 1, truck.pallets.size()]
 			if d.is_jammed or harbour.gusting or harbour.holding:
 				label.modulate = TAG_COLOURS.empty if d.is_jammed else TAG_COLOURS.low
 			continue
@@ -632,7 +646,7 @@ func _update_door_labels() -> void:
 			var van := harbour.van(d.id)
 			label.text = "R%d %s | %d/%d" % [d.id + 1, UiTheme.countdown(left), van.pallets.size(), van.capacity]
 			if not van.here(sim.now):
-				label.text = "R%d next van" % (d.id + 1)
+				label.text = "R%d next %s" % [d.id + 1, "truck" if sim is RailSim and RailSim.is_truck(d.id) else "van"]
 		label.modulate = TAG_COLOURS.empty if left < 300 else route_colour(d.id).lightened(0.35)
 		_jam_text(label, d)
 
@@ -750,6 +764,10 @@ func _key(event: InputEventKey) -> bool:
 			speed = SPEEDS[2]
 		KEY_D:
 			_cycle_rule()
+		KEY_Y when hud.manager.is_asking():
+			hud.manager.answer(true)
+		KEY_N when hud.manager.is_asking():
+			hud.manager.answer(false)
 		KEY_A:
 			_toggle_doors()
 		KEY_F:
@@ -824,10 +842,10 @@ func _click(screen: Vector2) -> void:
 	if door != null and door.inbound and selected_truck >= 0:
 		var waiting := _yard_truck(selected_truck)
 		if waiting != null and sim.act("dock", [waiting.id, door.id]):
-			say("Ship %d moors at the quay" % (waiting.id + 1) if harbour else "Truck %d docks at IN %d" % [waiting.id + 1, door.id + 1])
+			say(harbour.words.docks % (waiting.id + 1) if harbour else "Truck %d docks at IN %d" % [waiting.id + 1, door.id + 1])
 			selected_truck = -1
 		else:
-			say("The berth is taken" if harbour else "IN %d is busy" % (door.id + 1))
+			say(harbour.words.berth if harbour else "IN %d is busy" % (door.id + 1))
 		return
 	if point.distance_to(layout.cell_to_world(layout.market_cell)) < 2.2:
 		_open_market()
@@ -912,7 +930,7 @@ func _click_forklift(index: int) -> void:
 		return
 	selected = index
 	_ring.visible = true
-	var target := "a van bay" if harbour else "an outbound truck"
+	var target: String = harbour.words.bay if harbour else "an outbound truck"
 	if sim.config.events_enabled:
 		target = "the charger" if f.state == Forklift.State.DOWN else target + " or the charger"
 	say("Forklift %d selected: click %s" % [f.id + 1, target])
@@ -928,7 +946,7 @@ func clear_selection() -> void:
 func _repair(door: DockDoor) -> void:
 	var door_name := ("IN %d" % (door.id + 1)) if door.inbound else ("R%d" % (door.id + 1))
 	if harbour:
-		door_name = "The crane" if door.inbound else "Van bay R%d" % (door.id + 1)
+		door_name = sim.door_name(door).capitalize() if sim is RailSim else ("The crane" if door.inbound else "Van bay R%d" % (door.id + 1))
 	var cost := sim.config.door_repair_cost
 	if sim.act("repair", [door.inbound, door.id]):
 		say("%s%s repaired for %d credits" % [door_name, " is" if harbour else " door", cost])
@@ -1014,11 +1032,7 @@ func alert_text() -> String:
 		return ""
 	var cfg := sim.config
 	if harbour:
-		if sim.inbound_doors[0].is_jammed:
-			return "The crane broke down!  Click it to repair it (%d cr), or wait %s" % [cfg.door_repair_cost, UiTheme.countdown(sim.inbound_doors[0].jammed_until - sim.now)]
-		if harbour.gusting:
-			return "Strong wind: the crane stands still for %s" % UiTheme.countdown(harbour.gust_until - sim.now)
-		return "The landing squares are full: the crane waits" if harbour.holding else ""
+		return harbour.alert()
 	if sim.injured_forklift != null:
 		var who := "Forklift %d's driver is hurt" % (sim.injured_forklift.id + 1)
 		if sim.ambulance_called_s < 0:
@@ -1089,6 +1103,17 @@ func _cycle_rule() -> void:
 	var next: String = DispatchRules.NAMES[(DispatchRules.NAMES.find(sim.dispatch_rule.name) + 1) % DispatchRules.NAMES.size()]
 	sim.act("rule", [next])
 	say("Forklifts now use rule: " + next)
+	if sim.protocol != null and not sim.protocol.tried.has(next):
+		say("Forklifts now use rule: %s. It settles in %d min" % [next, Protocol.SETTLE_S / 60])
+
+
+## The shift manager's suggestion was taken or declined.
+func _on_manager_answer(use_it: bool) -> void:
+	if not use_it or sim == null or sim.protocol == null or sim.finished:
+		return
+	sim.act("rule", [sim.protocol.advice])
+	say("Forklifts now use the manager's rule: " + sim.protocol.advice)
+	_after_input()
 
 
 func _toggle_doors() -> void:
@@ -1195,10 +1220,10 @@ func selection_text() -> String:
 		if sim.config.breaks_enabled:
 			var due := f.break_due_s - sim.now
 			lines.append("Driver: " + ("on break" if f.state == Forklift.State.ON_BREAK else ("tired, needs a break (B)" if due <= 0 else "break due in %s (B: now)" % UiTheme.countdown(due))))
-		lines.append("Click %s" % ("a van bay" if harbour else "an exit door") + (" or the charger (C, %d cr)" % sim.charge_price(f) if sim.config.events_enabled else "") + "; click it again to free it  |  G follow")
+		lines.append("Click %s" % (harbour.words.bay if harbour else "an exit door") + (" or the charger (C, %d cr)" % sim.charge_price(f) if sim.config.events_enabled else "") + "; click it again to free it  |  G follow")
 		return "\n".join(lines)
 	if selected_truck >= 0:
-		return "%s %d selected: click %s" % [truck_word(), selected_truck + 1, "the crane to moor it" if harbour else "a free IN door"]
+		return "%s %d selected: click %s" % [truck_word(), selected_truck + 1, harbour.words.machine if harbour else "a free IN door"]
 	return ""
 
 
@@ -1207,23 +1232,20 @@ func help_lines() -> PackedStringArray:
 	var lines := PackedStringArray([
 		"Truck: click its card, then a free IN door",
 		"Forklift: click it, then an exit door" + (" or the charger" if cfg.events_enabled else ""),
-		"D forklift rule  |  A auto doors  |  F free forklifts",
+		"D rule  |  A auto doors  |  F free forklifts" + ("  |  M market" if cfg.events_enabled else ""),
 		"P pause  |  1 / 2 / 3 speed  |  R restart  |  Esc menu",
 	])
 	if harbour:
-		lines[0] = "Ship: click its card, then the crane (manual doors)"
-		lines[1] = "Forklift: click it, then a van bay" + (" or the charger" if cfg.events_enabled else "")
+		lines[0] = "%s: click its card, then %s (manual doors)" % [harbour.words.carrier, harbour.words.machine]
+		lines[1] = "Forklift: click it, then %s" % harbour.words.bay + (" or the charger" if cfg.events_enabled else "")
 		if cfg.events_enabled:
-			lines.append("Charge %d cr  |  forklift repair %d  |  click broken crane: %d" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
-			lines.append("M or click MARKET: upgrades")
+			lines.append(("Charge %d  |  repair %d  |  " + ("stuck wagon" if sim is RailSim else "broken crane") + " %d cr") % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
 	elif cfg.events_enabled:
-		lines.append("Charge %d cr  |  forklift repair %d  |  click jammed door: %d" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
-		lines.append("M or click MARKET: upgrades")
+		lines.append("Charge %d  |  repair %d  |  jammed door %d cr" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
 		lines.append("Click FIRE STATION %d%s cr" % [cfg.fire_call_cost, (" | HOSPITAL %d | POLICE %d" % [cfg.ambulance_cost, cfg.police_cost]) if cfg.emergencies else ""])
 	if cfg.special_cargo:
 		lines.append("Gold: priority +%d  |  blue: chilled, %d min" % [cfg.priority_bonus, cfg.cold_limit_s / 60])
 	lines.append(("B break  |  " if cfg.breaks_enabled else "") + "J last alert  |  G follow  |  K fleet")
-	lines.append("View: arrows or right-drag, wheel zoom, Q / E turn")
 	return lines
 
 

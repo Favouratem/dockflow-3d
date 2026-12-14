@@ -10,6 +10,8 @@ extends Control
 ##  - the forklift fleet along the bottom (FleetPanel): each forklift's task, battery, operator and
 ##    health, and the weather; Shift+K hides it;
 ##  - the fleet dashboard (FleetDashboard, K) over everything while SimView.fleet_open;
+##  - the shift's clue and whether the forklift protocol matches, under the forklift rule, and the shift
+##    manager with a suggestion half way (ManagerPanel);
 ##  - the tutorial panel and its pulsing highlights, the pause veil and the market.
 ## SimView fills it in with refresh().
 
@@ -19,6 +21,7 @@ signal market_buy(index: int)
 signal market_closed
 signal resume_pressed
 signal forklift_clicked(index: int)
+signal manager_answered(use_it: bool)
 
 const YARD_WIDTH := 236.0
 const DASH_WIDTH := 330.0
@@ -46,6 +49,9 @@ var _grade: Label
 var _credits_row: Control
 var _doors: Label
 var _rule: Label
+var _protocol: Label  ## does the shift's best protocol match?
+var _clue: Label
+var manager: ManagerPanel
 var _routes: GridContainer
 var _help: Label
 var _selection: Label
@@ -82,6 +88,9 @@ func _ready() -> void:
 	_build_tutorial()
 	_build_overlays()
 	_build_fire_banner()
+	manager = ManagerPanel.new()
+	manager.answered.connect(func(use_it: bool) -> void: manager_answered.emit(use_it))
+	add_child(manager)
 	_dashboard = FleetDashboard.new()
 	add_child(_dashboard)
 	_highlight = Highlight.new()
@@ -162,7 +171,7 @@ func _build_dashboard() -> void:
 	_dash_panel.anchor_bottom = 1.0
 	_dash_panel.offset_bottom = -8
 	_dash = VBoxContainer.new()
-	_dash.add_theme_constant_override("separation", 3)
+	_dash.add_theme_constant_override("separation", 2)
 	_dash_panel.add_child(_dash)
 	_dash.add_child(UiTheme.label("Shift dashboard", 20, UiTheme.TEXT, true))
 	for row: Array in [["on_time", "Pallets on time"], ["missed", "Pallets missed"], ["rate", "On-time rate"],
@@ -185,7 +194,11 @@ func _build_dashboard() -> void:
 	_dash.add_child(HSeparator.new())
 	_doors = _key_row("Doors", "[A]")
 	_rule = _key_row("Forklift rule", "[D]")
-	_dash.add_child(_dim("Routes"))
+	_protocol = UiTheme.label("", 14, UiTheme.TEXT_DIM, true)
+	_dash.add_child(_protocol)
+	_clue = UiTheme.label("", 13, UiTheme.HIGHLIGHT)
+	_clue.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dash.add_child(_clue)
 	_routes = GridContainer.new()
 	_routes.columns = 2 * TerminalLayout.MAX_DOORS  # one row: a swatch and a name each
 	_routes.add_theme_constant_override("h_separation", 10)
@@ -407,7 +420,7 @@ func refresh() -> void:
 		_speed.text = "Speed %dx" % view.speed
 		_speed.add_theme_color_override("font_color", UiTheme.TEXT)
 	# The yard.
-	_yard_title.text = "%s (%d waiting)" % ["At anchor" if view.harbour else "Yard", sim.yard.size()]
+	_yard_title.text = "%s (%d waiting)" % [view.harbour.words.waiting if view.harbour else "Yard", sim.yard.size()]
 	_yard.queue_redraw()
 	# The dashboard.
 	var live := sim.live_kpis()
@@ -416,7 +429,7 @@ func refresh() -> void:
 	_values.missed.text = str(live.missed)
 	_values.missed.add_theme_color_override("font_color", UiTheme.BAD if live.missed > 0 else UiTheme.TEXT)
 	_values.rate.text = "%.1f %%" % live.on_time_rate_pct
-	_values.queue.text = "%d %s" % [live.yard_queue, "ships" if view.harbour else "trucks"]
+	_values.queue.text = "%d %s" % [live.yard_queue, view.harbour.words.carriers if view.harbour else "trucks"]
 	_values.util.text = "%.0f %%" % live.utilisation_pct
 	_values.score.text = "%.0f" % live.score
 	_values.score.add_theme_color_override("font_color", UiTheme.ACCENT)
@@ -434,6 +447,12 @@ func refresh() -> void:
 	_values.credits.add_theme_color_override("font_color", UiTheme.ACCENT)
 	_doors.text = "Doors: " + view.door_mode_text()
 	_rule.text = "Forklift rule: " + sim.dispatch_rule.name
+	_protocol.visible = sim.protocol != null
+	_clue.visible = sim.protocol != null and not true in sim.protocol.tried.values()  # found: no clue needed
+	if sim.protocol != null:
+		_protocol.text = sim.protocol.status(sim.dispatch_rule.name, sim.now)
+		_protocol.add_theme_color_override("font_color", UiTheme.GOOD if sim.boost > 1 else (UiTheme.BAD if sim.protocol.tried.get(sim.dispatch_rule.name, true) == false else UiTheme.TEXT_DIM))
+		_clue.text = "Clue: " + sim.protocol.clue
 	if _routes.get_child_count() != cfg.routes * 2:
 		for child in _routes.get_children():
 			child.queue_free()
@@ -459,6 +478,7 @@ func refresh() -> void:
 	_fleet.visible = show_fleet and not _tutorial.visible and not view.fleet_open
 	if _fleet.visible:
 		_fleet.refresh(view)
+	manager.position = Vector2(8 + YARD_WIDTH + 16, (_fleet.position.y if _fleet.visible else size.y - 8) - ManagerPanel.SIZE.y - 8)
 	_dashboard.visible = view.fleet_open and not view.paused
 	if _dashboard.visible:
 		_dashboard.refresh(view)
@@ -543,7 +563,7 @@ func yard_rect() -> Rect2:
 
 ## True if a screen point is on one of the panels (so the click is not for the 3D scene).
 func covers(point: Vector2) -> bool:
-	for panel: Control in [_top_bar, _yard_panel, _dash_panel, _tutorial, _market, _fleet, _dashboard]:
+	for panel: Control in [_top_bar, _yard_panel, _dash_panel, _tutorial, _market, _fleet, _dashboard, manager]:
 		if panel.visible and panel.get_global_rect().has_point(point):
 			return true
 	return _veil.visible
@@ -608,7 +628,7 @@ class YardList extends Control:
 			var y := 4 + shown * (CARD_H + 6.0) + 16
 			draw_string(font, Vector2(10, y), "+%d more" % (sim.yard.size() - shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
 		if sim.yard.is_empty():
-			draw_string(font, Vector2(10, 24), "No ships waiting" if hud.view.harbour else "No trucks waiting", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
+			draw_string(font, Vector2(10, 24), "No %s waiting" % hud.view.harbour.words.carriers if hud.view.harbour else "No trucks waiting", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
 
 
 ## The tutorial's pulsing frames round panels.

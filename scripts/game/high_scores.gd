@@ -2,17 +2,23 @@ class_name HighScores
 extends RefCounted
 ## The best 10 shifts, highest score first, as in the 2D game (dockflow/persistence/highscores.py).
 ## Each entry is {name, score, difficulty, on_time_rate_pct, date}. Stored as JSON in
-## user://highscores.json; a missing or broken file starts an empty table.
+## a file (PATHS); a missing or broken file starts an empty table.
 
-const PATH := "user://highscores.json"
-const HARBOUR_PATH := "user://harbour_highscores.json"  ## the harbour has its own table
+## One table per place. Shifts with a forklift protocol to find can double their pace, so they have tables
+## of their own; OLD are the tables of the shifts before protocols, which are only shown.
+const PATHS := {
+	"warehouse": "user://highscores_protocols.json",
+	"harbour": "user://harbour_highscores_protocols.json",
+	"rail": "user://rail_highscores.json",
+}
+const OLD := {"warehouse": "user://highscores.json", "harbour": "user://harbour_highscores.json"}
 const SIZE := 10
 
-var path := PATH
+var path := ""
 var entries: Array[Dictionary] = []
 
 
-static func load_from(file_path := PATH) -> HighScores:
+static func load_from(file_path: String) -> HighScores:
 	var table := HighScores.new()
 	table.path = file_path
 	if FileAccess.file_exists(file_path):

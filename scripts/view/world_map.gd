@@ -11,6 +11,8 @@ extends Node3D
 ##    to the west; offices and the mega mall to the north; the hospital north-east; the fire
 ##    station east; the school south; houses, apartments and a playground round the rest.
 ##
+## The rail terminal (RailView) stands in the fields west of the south main road.
+##
 ## Scenery only: nothing here takes part in the simulation. Same city every run (fixed seed).
 
 const SIZE := 320.0
@@ -398,6 +400,8 @@ func _edge_trees() -> void:
 			_: p = Vector2(b.end.x + _rng.randf() * 30.0, b.position.y + b.size.y * t)
 		if p.x < lake_x and p.y < lake_z:
 			continue
+		if Rect2(b.position.x - 70.0, south_z - 80.0, 95.0, 95.0).has_point(p):
+			continue  # the rail terminal
 		if absf(p.x - west_x) < MAIN_HALF + SIDEWALK + 3.0 and p.y < north_z:
 			continue
 		_landmarks.tree(Vector3(p.x, 0, p.y))

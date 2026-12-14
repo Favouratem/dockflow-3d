@@ -19,7 +19,7 @@ const DIFFICULTIES := ["easy", "normal", "rush_hour"]
 const DOORS := ["manual", "fcfs", "greedy", "hungarian"]
 const RULES := ["fifo", "edd", "nearest", "weighted"]
 const EVENTS := ["on", "off"]
-const PLACES := ["warehouse", "harbour"]
+const PLACES := ["warehouse", "harbour", "rail terminal"]
 const VOLUMES := ["0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"]
 const LOGO := "res://assets/ui/logo.png"
 const SIDE_WIDTH := 520.0  ## the logo and menu column, in UI pixels
@@ -28,8 +28,8 @@ const NAVY_DEEP := Color8(2, 18, 46)
 const BLUE := Color8(36, 96, 200)
 
 var settings: GameSettings
-var scores: HighScores
-var harbour_scores: HighScores
+var scores: Dictionary  ## place -> HighScores
+var _old_scores := false  ## the high-scores page shows the table from before the forklift protocols
 var _best: Label
 var campaign: Campaign
 var page := "main"
@@ -197,9 +197,14 @@ func choices() -> Dictionary:
 	}
 
 
-## True when the shift setup says harbour.
-func at_harbour() -> bool:
-	return PLACES[_choices[4]] == "harbour"
+## The place in the shift setup: a key of HighScores.PATHS.
+func place() -> String:
+	return HighScores.PATHS.keys()[_choices[4]]
+
+
+## ... and its terminal's saved form; {} for the warehouse.
+func place_data() -> Dictionary:
+	return {"harbour": HarbourLayout.DATA, "rail": RailLayout.RAIL_DATA}.get(place(), {})
 
 
 func show_page(which: String) -> void:
@@ -266,15 +271,21 @@ func _show_best() -> void:
 
 ## The high scores of the place in the shift setup: each has its own table.
 func _table() -> HighScores:
-	return harbour_scores if at_harbour() else scores
+	return scores.get(place())
 
 
 func _scores_page() -> void:
 	_title("High scores: %s" % PLACES[_choices[4]], 36)
-	_body.add_child(ResultsScreen.score_table(_table(), -1))
+	var old: String = HighScores.OLD.get(place(), "")
+	var has_old := old != "" and FileAccess.file_exists(old)
+	_body.add_child(ResultsScreen.score_table(HighScores.load_from(old) if has_old and _old_scores else _table(), -1))
 	_selector("Place", PLACES, _choices[4], func(i: int) -> void:
 		_choices[4] = i
 		show_page.call_deferred("scores"))
+	if has_old:
+		_selector("Shifts", ["with protocols", "before protocols"], int(_old_scores), func(i: int) -> void:
+			_old_scores = i == 1
+			show_page.call_deferred("scores"))
 	_back_button()
 
 

@@ -99,11 +99,17 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	list.add_child(HSeparator.new())
 	for row: Array in LABELS:
 		var line := HBoxContainer.new()
-		var name_label := UiTheme.label(String(row[1]).replace("truck dwell", "ship in port").replace("yard wait", "wait at anchor") if summary.sim is HarbourSim else row[1], 18, UiTheme.TEXT_DIM)
+		var name_label := UiTheme.label(String(row[1]).replace("truck dwell", (summary.sim as HarbourSim).words.dwell).replace("yard wait", (summary.sim as HarbourSim).words.wait) if summary.sim is HarbourSim else row[1], 18, UiTheme.TEXT_DIM)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(name_label)
 		line.add_child(UiTheme.label(row[2] % results[row[0]], 18, UiTheme.TEXT, true))
 		list.add_child(line)
+	var protocol: Protocol = summary.sim.protocol
+	if protocol != null:
+		var found: bool = protocol.tried.get(protocol.best, false)
+		var told := UiTheme.label("Best protocol: %s.  %s" % [protocol.best, ("x%d for %d min" % [Protocol.BOOST, protocol.matched_s / 60]) if found else "Not found this time"],
+			16, UiTheme.GOOD if found else UiTheme.HIGHLIGHT, true)
+		list.add_child(told)
 	var right := UiTheme.framed(_box, UiTheme.PANEL)
 	right.custom_minimum_size = Vector2(500, 0)
 	var table_box := VBoxContainer.new()

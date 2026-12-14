@@ -44,7 +44,7 @@ func _process(delta: float) -> void:
 	if time_scale <= 0.0:
 		return
 	for trip: Dictionary in _trucks.values():
-		if trip.side > 0:
+		if trip.node is HarbourModels.Van:
 			(trip.node as HarbourModels.Van).pose(trip.mode == "docked", delta)
 
 

@@ -10,6 +10,7 @@ extends Node3D
 ##   --zoom=80      metres visible vertically (past the play limit too, for overviews)
 ##   --wait=600     let 600 simulated seconds pass first (run fast), then pause
 ##   --difficulty=easy, --seed=2, --doors=manual, --rule=fifo, --events=off   the shift to play
+##   --protocol=n   the seed that draws the best forklift protocol
 ##   --at=x,z       centre the view on a world point
 ##   --weather=rain or snow   that weather for the whole shift
 ##   --fire=n       set door n on fire (0-3 the IN doors, 4-7 the exit doors), with credits to pay
@@ -19,6 +20,7 @@ extends Node3D
 ##   --custom=name  play that custom shift
 ##   --harbour      the harbour instead of the warehouse; --harbour-tutorial=2 its tutorial at a step;
 ##                  --gust wind, --crane a broken crane
+##   --rail         the rail terminal; --rail-tutorial=2; --crane a stuck wagon door
 ##   --editor       the terminal editor, with the --layout if given
 ##
 ## The hall and the town are built once, from one terminal. A shift on another terminal (a custom
@@ -45,11 +47,11 @@ var layout := TerminalLayout.new(4, 4, 24)
 var town_layout := layout  ## the hall the town is built round: at the harbour the standard one
 var terminal: TerminalView  ## the place played: the hall, or the quay
 var quay := QuayView.new()
+var rail := RailView.new()
 var layout_data := {}  ## the terminal the hall is built from, in its saved form; {} is the standard hall
 var editor := LayoutEditor.new()
 var settings := GameSettings.load_from()
-var scores := HighScores.load_from()
-var harbour_scores := HighScores.load_from(HighScores.HARBOUR_PATH)
+var scores := {}  ## place -> its HighScores
 var sounds := Sounds.new()
 var hud := Hud.new()
 var menu := MenuScreen.new()
@@ -67,7 +69,8 @@ func _ready() -> void:
 	var next := _next
 	_next = {}
 	_use_terminal(next.get("layout", {}) if _started else _layout_argument())
-	var at_quay := layout is HarbourLayout
+	var at_quay := layout is HarbourLayout and not layout is RailLayout
+	var by_water_or_rail := layout is HarbourLayout
 	world.build(town_layout)
 	surroundings.build(town_layout)
 	hall.build(town_layout)
@@ -77,10 +80,17 @@ func _ready() -> void:
 		quay.position = Vector3(world.lake_x - HarbourLayout.LAKE_CORNER.x, 0, world.lake_z - HarbourLayout.LAKE_CORNER.y)
 	add_child(quay)
 	quay.build(layout if at_quay else HarbourLayout.new())
-	terminal = quay if at_quay else hall
-	if at_quay:
+	var at_rail := layout is RailLayout
+	rail.name = "Rail"
+	rail.scenery = not at_rail
+	if not at_rail:  # moves with the edge of a larger hall's town
+		rail.position = Vector3(world.bounds.position.x - RailLayout.TOWN_CORNER.x, 0, world.south_z - RailLayout.TOWN_CORNER.y)
+	add_child(rail)
+	rail.build(layout if at_rail else RailLayout.new())
+	terminal = rail if at_rail else (quay if at_quay else hall)
+	if by_water_or_rail:
 		traffic.queue_free()
-		traffic = HarbourTraffic.new()
+		traffic = RailTraffic.new() if at_rail else HarbourTraffic.new()
 		add_child(traffic)
 	traffic.setup(layout, world)
 	city_traffic.setup(world)
@@ -98,8 +108,9 @@ func _ready() -> void:
 	menu.custom_pressed.connect(_play_custom)
 	menu.edit_pressed.connect(_edit_terminal)
 	menu.settings = settings
+	for place: String in HighScores.PATHS:
+		scores[place] = HighScores.load_from(HighScores.PATHS[place])
 	menu.scores = scores
-	menu.harbour_scores = harbour_scores
 	menu.campaign = campaign
 	menu.campaign_pressed.connect(_play_day)
 	menu.replay_pressed.connect(_play_replay)
@@ -131,7 +142,8 @@ func _ready() -> void:
 	add_child(night)
 	night.setup(town_layout, terminal, weather)
 	night.add_lamps(HarbourLayout.lamps(quay.position))
-	if not at_quay:  # no fires, accidents or thieves at the harbour
+	night.add_lamps(RailLayout.rail_lamps(rail.position))
+	if not by_water_or_rail:  # no fires, accidents or thieves there
 		sim_view.brigade = brigade
 		sim_view.responders = responders
 	sim_view.weather_view = weather
@@ -146,6 +158,8 @@ func _ready() -> void:
 	camera_rig.bounds = Surroundings.site_rect(town_layout).grow(10.0).merge(world.fire_station).merge(world.hospital).merge(world.police)
 	if at_quay:
 		camera_rig.bounds = HarbourLayout.platform().grow_individual(90.0, 30.0, 10.0, 15.0)
+	if at_rail:
+		camera_rig.bounds = RailLayout.area().grow_individual(90.0, 25.0, 15.0, 5.0)
 	camera_rig.focus(_middle())
 	if _started:
 		callv(next.get("action", "_to_menu"), next.get("args", []))
@@ -165,6 +179,8 @@ func _ready() -> void:
 			direct.door = value
 		elif arg.begins_with("--rule="):
 			direct.rule = value
+		elif arg.begins_with("--protocol="):
+			direct.protocol = int(value)
 		elif arg.begins_with("--events="):
 			direct.events = value != "off"
 		elif arg.begins_with("--start="):
@@ -175,7 +191,9 @@ func _ready() -> void:
 			direct.tutorial_step = int(value) - 1
 		elif arg.begins_with("--harbour-tutorial="):
 			direct.harbour_tutorial = int(value) - 1
-		elif arg == "--harbour":
+		elif arg == "--rail-tutorial" or arg.begins_with("--rail-tutorial="):
+			direct.rail_tutorial = int(value) - 1
+		elif arg == "--harbour" or arg == "--rail":
 			direct.layout = layout_data
 		elif arg == "--menu":
 			stay_on_menu = true
@@ -206,6 +224,10 @@ func _ready() -> void:
 			var enter: String = sim_view.tutorial.step().get("enter", "")
 			if enter != "":
 				sim_view.tutorial.call(enter)
+	elif direct.has("rail_tutorial"):
+		_start_rail_tutorial()
+		for i in direct.rail_tutorial:
+			sim_view.tutorial.index += 1
 	elif direct.has("harbour_tutorial"):
 		_play({"difficulty": "easy", "door": "greedy", "rule": "edd", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1, "layout": HarbourLayout.DATA})
 		for i in direct.harbour_tutorial:
@@ -301,6 +323,8 @@ func _to_menu() -> void:
 
 ## What the view centres on: the hall, or the quay with the crane and the ship.
 func _middle() -> Vector3:
+	if layout is RailLayout:
+		return layout.center() + Vector3(2, 0, 5)
 	return layout.center() + (Vector3(0, 0, -4) if layout is HarbourLayout else Vector3.ZERO)
 
 
@@ -312,8 +336,8 @@ func _demo() -> void:
 ## Start shift on the menu: in the place chosen there.
 func _start_chosen(options: Dictionary) -> void:
 	options = options.duplicate()
-	if menu.at_harbour():
-		options.layout = HarbourLayout.DATA
+	if menu.place_data().size() > 0:
+		options.layout = menu.place_data()
 	_start(options)
 
 
@@ -330,7 +354,7 @@ func _play(options: Dictionary) -> void:
 
 
 func _on_terminal(data: Dictionary, action: String, args := []) -> void:
-	if data.has("harbour") == layout_data.has("harbour") and TerminalLayout.key(data) == TerminalLayout.key(layout_data):
+	if data.has("harbour") == layout_data.has("harbour") and data.has("rail") == layout_data.has("rail") and TerminalLayout.key(data) == TerminalLayout.key(layout_data):
 		callv(action, args)
 		return
 	_next = {"layout": data, "action": action, "args": args}
@@ -352,6 +376,10 @@ func _on_terminal(data: Dictionary, action: String, args := []) -> void:
 
 
 func _use_terminal(data: Dictionary) -> void:
+	if data.has("rail"):
+		layout = RailLayout.new()
+		layout_data = data
+		return
 	if data.has("harbour"):
 		layout = HarbourLayout.new()
 		layout_data = data
@@ -367,6 +395,8 @@ func _use_terminal(data: Dictionary) -> void:
 
 func _layout_argument() -> Dictionary:
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--rail"):
+			return RailLayout.RAIL_DATA
 		if arg.begins_with("--harbour"):
 			return HarbourLayout.DATA
 		if arg.begins_with("--layout="):
@@ -433,11 +463,19 @@ func _leave_shift() -> void:
 
 ## The 2D game's tutorial setup: Easy, manual doors, FIFO, random events (held back), seed 7, 1x.
 func _start_tutorial(_choices: Dictionary) -> void:
-	if menu.at_harbour():
+	if menu.place() == "rail":
+		_start_rail_tutorial()
+		return
+	if menu.place() == "harbour":
 		_play({"difficulty": "easy", "door": "greedy", "rule": "edd", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1,
 			"layout": HarbourLayout.DATA})
 		return
 	_play({"difficulty": "easy", "door": "manual", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1})
+
+
+func _start_rail_tutorial() -> void:
+	_play({"difficulty": "easy", "door": "greedy", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "protocol": Tutorial.SEED, "tutorial": true,
+		"speed": 1, "layout": RailLayout.RAIL_DATA})
 
 
 func _play_here(options: Dictionary) -> void:
@@ -495,11 +533,13 @@ func _on_shift_over(summary: Dictionary) -> void:
 		campaign.save()
 		day_of = campaign
 	var rank := -2
-	var table := scores
+	var table: HighScores = scores.warehouse
 	if summary.options.has("custom"):  # a custom shift has its own table
 		table = HighScores.load_from(Library.scores_path(summary.options.custom.name))
 	elif summary.options.get("layout", {}).has("harbour"):
-		table = harbour_scores
+		table = scores.harbour
+	elif summary.options.get("layout", {}).has("rail"):
+		table = scores.rail
 	if summary.record:
 		rank = table.add({
 			"name": settings.player_name, "score": float(summary.results.score), "difficulty": summary.difficulty,

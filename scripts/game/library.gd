@@ -50,8 +50,10 @@ static func store(kind: String, title: String, data: Dictionary) -> bool:
 
 static func remove(kind: String, title: String) -> void:
 	DirAccess.remove_absolute(path_of(kind, title))
-	if kind == SCENARIOS and FileAccess.file_exists(scores_path(title)):
-		DirAccess.remove_absolute(scores_path(title))
+	if kind == SCENARIOS:
+		for path in [scores_path(title), "%s%s/scores/%s.json" % [root, SCENARIOS, _slug(title)]]:  # and the one before protocols
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(path)
 
 
 static func path_of(kind: String, title: String) -> String:
@@ -60,7 +62,7 @@ static func path_of(kind: String, title: String) -> String:
 
 static func scores_path(title: String) -> String:
 	DirAccess.make_dir_recursive_absolute(root + SCENARIOS + "/scores")
-	return "%s%s/scores/%s.json" % [root, SCENARIOS, _slug(title)]
+	return "%s%s/scores/%s_protocols.json" % [root, SCENARIOS, _slug(title)]
 
 
 ## What the player typed, as a name: no spaces round it, not too long.

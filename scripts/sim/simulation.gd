@@ -27,6 +27,8 @@ extends RefCounted
 ##     DRIVER_REPLACED); thieves in the yard need the police (THEFT_STARTED, PALLET_STOLEN,
 ##     POLICE_CALLED, THIEVES_CAUGHT, THIEVES_ESCAPED).
 
+##   - the shift's best forklift protocol (Protocol; PROTOCOL_SETTLED, MANAGER_ADVICE).
+
 enum Weather { CLEAR, RAIN, SNOW }
 const WEATHER_NAMES := ["clear", "rain", "snow"]
 
@@ -69,6 +71,8 @@ var police_called_s := -1
 ## The player's actions that worked, in order, for the replay: {t, do, args} (act()).
 var actions: Array[Dictionary] = []
 
+var protocol: Protocol = null  ## null: no protocol to find in this shift
+
 var _paths: Pathfinder
 var _next_outbound_id := 0
 var _manual_requests: Array = []  ## [truck, door]
@@ -84,7 +88,7 @@ var finished: bool:
 
 var handling_time_s: int:
 	get:
-		return config.handling_time_s
+		return config.handling_time_s / boost
 
 var charger_cell: Vector2i:
 	get:
@@ -102,7 +106,12 @@ var battery_capacity_s: float:
 ## Driving speed of every forklift: the base speed, raised by the market's turbo motors.
 var speed_pct: int:
 	get:
-		return config.forklift_speed_pct * (100 + config.speed_upgrade_pct * upgrades[Market.SPEED]) / 100
+		return config.forklift_speed_pct * (100 + config.speed_upgrade_pct * upgrades[Market.SPEED]) / 100 * boost
+
+## Protocol.BOOST while the forklifts follow the shift's best protocol, else 1.
+var boost: int:
+	get:
+		return Protocol.BOOST if protocol != null and protocol.matches(dispatch_rule.name, now) else 1
 
 
 func _init(scenario: ScenarioConfig, doors: DoorStrategies.Strategy = null, rule: DispatchRules.Rule = null,
@@ -116,6 +125,8 @@ func _init(scenario: ScenarioConfig, doors: DoorStrategies.Strategy = null, rule
 	assert(layout.inbound_doors.size() == config.inbound_doors and layout.outbound_doors.size() == config.outbound_doors,
 		"the layout has other door counts than the config")
 	assert(layout.staging_cells.size() >= config.staging_slots, "the layout has too few staging slots")
+	if config.protocol_seed > 0:
+		protocol = Protocol.new(config.protocol_seed)
 	_paths = Pathfinder.new(layout.walkable)
 	staging = StagingArea.new(layout.staging_cells.slice(0, config.staging_slots))
 	for i in layout.inbound_doors.size():
@@ -164,6 +175,7 @@ func step() -> void:
 		return
 	for f in forklifts:
 		f.moved.clear()
+	_protocol()
 	_arrivals()
 	_random_events()
 	_recoveries()
@@ -177,6 +189,22 @@ func step() -> void:
 	if now % config.snapshot_interval_s == 0:
 		kpi.snapshots.append(snapshot())
 	now += 1
+
+
+## The protocol shows whether it matches once it has settled; half way the manager has a suggestion.
+func _protocol() -> void:
+	if protocol == null:
+		return
+	var rule := dispatch_rule.name
+	if now == protocol.since_s + Protocol.SETTLE_S:
+		var match_ := rule == protocol.best
+		protocol.tried[rule] = match_
+		_log("PROTOCOL_SETTLED", {"rule": rule, "match": match_})
+		notices.append(("Protocol %s matches today! Forklifts and credits x%d" % [rule, Protocol.BOOST]) if match_ else "Protocol %s is no match today: try another (D)" % rule)
+	if boost > 1:
+		protocol.matched_s += 1
+	if now == config.shift_seconds / 2:
+		_log("MANAGER_ADVICE", {"rule": protocol.advise()})
 
 
 ## Queues the player's choice; applied at the start of the next step. False (nothing queued)
@@ -550,6 +578,8 @@ func act(action: String, args := []) -> bool:
 		"buy":
 			ok = buy(args[0])
 		"rule":
+			if protocol != null and args[0] != dispatch_rule.name:
+				protocol.since_s = now
 			dispatch_rule = DispatchRules.make(args[0])
 			ok = true
 		"auto_doors":
@@ -930,7 +960,7 @@ func _dispatch() -> void:
 		var pallet := dispatch_rule.select(forklift, candidates, self)
 		if pallet == null:
 			continue  # the rule may reject every pallet for this forklift only
-		forklift.assign(pallet, path(forklift.position, staging.cell_of(pallet)), config.handling_time_s)
+		forklift.assign(pallet, path(forklift.position, staging.cell_of(pallet)), handling_time_s)
 
 
 func _move_forklifts() -> void:
@@ -979,7 +1009,7 @@ func _move_forklifts() -> void:
 func _pick(forklift: Forklift) -> void:
 	var pallet := forklift.target
 	staging.remove(pallet)
-	forklift.pick_up(pallet, path(forklift.position, drop_cell(pallet.route)), now, config.handling_time_s)
+	forklift.pick_up(pallet, path(forklift.position, drop_cell(pallet.route)), now, handling_time_s)
 	_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
 
 
@@ -1005,8 +1035,8 @@ func _drop_off(forklift: Forklift) -> void:
 		kpi.priority_loaded += 1
 		kpi.bonus += config.priority_bonus
 		_log("PRIORITY_LOADED", {"pallet_id": pallet.id})
-	credits += config.credits_per_pallet
-	credits_earned += config.credits_per_pallet
+	credits += config.credits_per_pallet * boost
+	credits_earned += config.credits_per_pallet * boost
 	_log("LOADED", {"pallet_id": pallet.id, "truck_id": truck.id, "forklift_id": forklift.id})
 
 
@@ -1040,6 +1070,10 @@ func _miss(pallet: Pallet) -> void:
 # ----------------------------------------------------------------- events and charging
 
 
+func _can_jam(_door: DockDoor) -> bool:
+	return true
+
+
 func _random_events() -> void:
 	if not random_events:
 		return
@@ -1058,7 +1092,7 @@ func _random_events() -> void:
 	if _event_rng.randf() < 1.0 / door_mtbf:
 		var doors: Array[DockDoor] = []
 		for d in inbound_doors + outbound_doors:
-			if not d.is_jammed:
+			if not d.is_jammed and _can_jam(d):
 				doors.append(d)
 		if not doors.is_empty():
 			var door := doors[_event_rng.randi_range(0, doors.size() - 1)]

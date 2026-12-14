@@ -98,6 +98,13 @@ var gust_min_s := 300  ## ... for this long
 var gust_max_s := 600
 var crane_upgrade_cost := 80
 var crane_upgrade_pct := 35
+# The rail terminal (RailSim): the harbour's values where they fit, and these.
+var wagon_unload_s := 80  ## one pallet from a wagon to the platform; every wagon has its own crew
+var truck_capacity := 26  ## a 53 ft trailer, one layer of pallets
+var van_interval_s := 1800  ## vans leave more often than trucks (departure_interval_s)
+var late_train_pct := 30
+# Protocols: the seed that draws the shift's best forklift protocol (Protocol); 0 for none.
+var protocol_seed := 0
 # Market station.
 var speed_upgrade_cost := 60
 var speed_upgrade_pct := 20
@@ -170,6 +177,18 @@ static func harbour(difficulty: String, seed_value := 1, events := true) -> Scen
 	return c
 
 
+## The rail terminal on a difficulty: freight trains, trucks and vans; no fires, accidents or thieves.
+static func rail(difficulty: String, seed_value := 1, events := true) -> ScenarioConfig:
+	var c := harbour(difficulty, seed_value, events)
+	c.staging_slots = RailLayout.new().staging_cells.size()
+	c.min_pallets_per_truck = 40
+	c.max_pallets_per_truck = 56
+	c.moor_s = 90
+	c.departure_interval_s = 3600
+	c.gust_mtbf_s = 1000000000
+	return c
+
+
 func copy() -> ScenarioConfig:
 	var c := ScenarioConfig.new()
 	for p in get_property_list():
@@ -190,7 +209,7 @@ func errors() -> PackedStringArray:
 			"fire_extinguish_s", "fire_damage_s", "fire_burnout_s", "dark_unload_pct", "cold_limit_s",
 			"break_every_s", "break_s", "tired_speed_pct", "injury_mtbf_s", "ambulance_response_s", "treatment_s",
 			"theft_mtbf_s", "theft_every_s", "theft_max_s", "police_response_s",
-			"crane_lift_s", "van_capacity", "gust_mtbf_s"]:
+			"crane_lift_s", "van_capacity", "gust_mtbf_s", "wagon_unload_s", "truck_capacity", "van_interval_s"]:
 		if get(name) <= 0:
 			out.append("%s must be positive, got %s" % [name, get(name)])
 	if max_pallets_per_truck < min_pallets_per_truck:

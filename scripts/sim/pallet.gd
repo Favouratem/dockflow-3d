@@ -14,6 +14,7 @@ var staged_since_s := -1
 var picked_s := -1
 var loaded_s := -1
 var leaves_s := -1  ## harbour: the deadline of the van it is booked on
+var wagon := -1  ## rail: the wagon it comes on
 var claimed_by := -1  ## forklift id
 var priority := false  ## 3D: an urgent pallet, worth a bonus on time
 var cold := false  ## 3D: a chilled pallet from a reefer truck: it spoils after cold_limit_s in staging
