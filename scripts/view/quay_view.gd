@@ -127,7 +127,7 @@ func _make_platform() -> void:
 	_inst.add_box("deck", Vector3(r.get_center().x, -1.4, o.z + work / 2.0), Vector3(r.size.x, 1.4, work))
 	_inst.add_box("yard", Vector3(r.get_center().x, -1.4, o.z + work + HarbourLayout.YARD / 2.0), Vector3(r.size.x, 1.4, HarbourLayout.YARD))
 	for x: float in [HarbourTraffic.ENTRANCE_X, HarbourTraffic.EXIT_X]:  # to the street
-		_inst.add_box("yard", Vector3(x, -0.4, r.end.y + 3.6), Vector3(7.0, 0.47, 8.0))
+		_inst.add_box("yard", Vector3(x, -0.4, r.end.y + 2.1), Vector3(7.0, 0.47, 4.6))
 	# Tyres along the water, a yellow edge, the crane's rails.
 	var x := r.position.x + 1.5
 	while x < r.end.x - 7.0:

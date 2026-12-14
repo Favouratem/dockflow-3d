@@ -8,12 +8,12 @@ extends TruckTraffic
 ## enter the van yard at its east end, reverse into their bay and leave by the west exit.
 
 const SEA_X := -430.0  ## where ships come into being and go
-const ANCHOR := Vector3(-192.0, 0.0, -45.0)
+const ANCHOR := Vector3(-192.0, 0.0, -60.0)
 const ANCHOR_STEP := 64.0
 const WATER_Y := -0.1
 const SEA_SPEED := 2.4
 const BERTH_SPEED := 0.85
-const LANE_Z := 14.5  ## the van yard's lane, westwards
+const LANE_Z := HarbourLayout.ORIGIN.z + 37.5  ## the van yard's lane, westwards
 const ENTRANCE_X := -80.0
 const EXIT_X := -124.0
 
@@ -36,6 +36,16 @@ func sync(in_the_air: int) -> void:
 		cargo.multimesh.visible_instance_count = maxi(left, 0)
 		for i in mini(left, cargo.multimesh.instance_count):  # the next one to go is on top
 			cargo.multimesh.set_instance_color(i, SimView.route_colour(truck.pallets[truck.pallets.size() - 1 - i].route))
+
+
+## Vans stand at their bay with the rear doors open.
+func _process(delta: float) -> void:
+	super(delta)
+	if time_scale <= 0.0:
+		return
+	for trip: Dictionary in _trucks.values():
+		if trip.side > 0:
+			(trip.node as HarbourModels.Van).pose(trip.mode == "docked", delta)
 
 
 func inbound_colour() -> String:

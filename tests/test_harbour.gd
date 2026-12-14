@@ -131,6 +131,22 @@ func test_whole_shifts() -> void:
 			check(sim.grade().won, "%s %d: %s" % [difficulty, seed_value, r])
 
 
+func test_every_route_has_its_van() -> void:
+	for route in 4:
+		var colour: String = TerminalView.ROUTES[route].truck
+		var van := HarbourModels.van(colour)
+		var box := Models.bounds(van)
+		check(absf(box.size.z - HarbourModels.VANS[colour].length) < 0.05 and absf(box.position.z) < 0.05 and absf(box.position.y) < 0.05, "%s %s" % [colour, box])
+		check(van.wheels.size() == 4 and not van.wheels.has(null) and van.doors.all(func(d: Array) -> bool: return d[0] != null), colour)
+		var paint: Color = (TerminalView.ROUTES[route].colour as Color).srgb_to_linear()
+		var painted := 0
+		for part: MeshInstance3D in van.find_children("*", "MeshInstance3D", true, false):
+			for c: Color in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
+				painted += int(absf(c.r - paint.r) + absf(c.g - paint.g) + absf(c.b - paint.b) < 0.02)
+		check(painted > 500, "%s painted %d" % [colour, painted])
+		van.free()
+
+
 func test_the_same_actions_give_the_same_shift() -> void:
 	var scores := []
 	for i in 2:

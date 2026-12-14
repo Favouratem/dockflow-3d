@@ -1,28 +1,53 @@
 class_name HarbourModels
 extends RefCounted
-## The harbour's ship and vans. A model file in assets/models/ships or assets/models/vans is used when
-## there is one, scaled to the sizes below; until then simple shapes stand in.
-##
-##   assets/models/ships/ship.glb    length along X or Z; SHIP_TURN turns it if the bow points the wrong way
-##   assets/models/vans/van.glb      one van for every route, or
-##   assets/models/vans/van_red.glb  ... van_blue, van_gold, van_green: one per route
-## (.gltf and .fbx work as well.)
+## The harbour's vans (assets/models/vans, one model per route: VANS) and its ship.
+## assets/models/ships/ship.glb (or .gltf, .fbx) is used when it exists, scaled to SHIP_LENGTH, its length
+## along X or Z; SHIP_TURN turns it if the bow points the wrong way. Until then simple shapes stand in.
 
 const SHIP_LENGTH := 48.0
-const VAN_LENGTH := 6.6
 const SHIP_TURN := 0.0  ## degrees, for a model whose bow does not point along its longer side
-const VAN_TURN := 0.0
 const DECK := Vector3(0, 3.0, 0)  ## the middle of the cargo deck, seen from the ship's middle at the waterline
 const CARGO_GRID := Vector3i(7, 2, 4)  ## pallets along the ship, high, and across
 const CARGO_STEP := Vector3(2.2, 1.35, 1.9)
 const FILE_TYPES := ["glb", "gltf", "fbx"]
+## Truck colour (TerminalView.ROUTES) -> its van: the file, the length in the game (a little over life size,
+## as the forklifts), the model's own paint colours, and its rear doors with the angle they open to.
+const VANS := {
+	"Red": {"file": "crew-minivan", "length": 6.2, "paint": ["242123"], "doors": {"door-rl": -110.0, "door-rr": 110.0}},
+	"Blue": {"file": "delivery-van", "length": 6.6, "paint": ["cdcbc5"], "doors": {"door-rear-l": -110.0, "door-rear-r": 110.0}},
+	"Gold": {"file": "kei-van", "length": 5.0, "paint": ["e8ebed"]},
+	"Green": {"file": "boxy-delivery-van", "length": 7.2, "paint": ["ffffff", "e6edf3"]},
+}
+
+static var _vans := {}  ## colour -> its painted model, copied for every van
+
+
+## A van whose rear doors open and wheels turn (HarbourTraffic).
+class Van:
+	extends Node3D
+	var doors: Array = []  ## [node, angle when open]
+	var wheels: Array = []
+	var wheel_radius := 0.4
+	var _open := 0.0
+	var _was := Vector3.INF
+
+	## open: the doors should stand open; delta: seconds since the last frame.
+	func pose(open: bool, delta: float) -> void:
+		_open = move_toward(_open, 1.0 if open else 0.0, delta * 2.5)
+		for door: Array in doors:
+			door[0].rotation.y = door[1] * smoothstep(0.0, 1.0, _open)
+		if _was != Vector3.INF:
+			var forward := (position - _was).dot(Vector3(sin(rotation.y), 0, cos(rotation.y)))
+			for wheel: Node3D in wheels:
+				wheel.rotate_x(forward / wheel_radius)
+		_was = position
 
 
 ## A ship with its middle at the origin, its waterline at y 0 and its bow towards +Z.
 static func ship() -> Node3D:
 	var model := _file("ships/ship")
 	if model != null:
-		return _fit(model, SHIP_LENGTH, SHIP_TURN, false)
+		return _fit(model, SHIP_LENGTH, SHIP_TURN)
 	var root := Node3D.new()
 	var hull := Models.material(Color8(30, 62, 104))
 	var red := Models.material(Color8(158, 48, 40))
@@ -80,42 +105,53 @@ static func cargo() -> MultiMeshInstance3D:
 	return node
 
 
-## A van with its rear doors at the origin and its cab towards +Z, as Models.truck.
-## colour: Red, Blue, Gold or Green.
-static func van(colour: String) -> Node3D:
-	var model := _file("vans/van_" + colour.to_lower())
-	if model == null:
-		model = _file("vans/van")
-	if model != null:
-		return _fit(model, VAN_LENGTH, VAN_TURN, true)
+## A van with its rear at the origin and its cab towards +Z, as Models.truck: the model of its route, its
+## body painted in the route's colour. colour: Red, Blue, Gold or Green.
+static func van(colour: String) -> Van:
+	if not _vans.has(colour):
+		_vans[colour] = _painted(colour)
+	var spec: Dictionary = VANS[colour]
+	var model: Node3D = _vans[colour].duplicate()
+	var box: AABB = Models.bounds(model)
+	var size: float = spec.length / box.size.z
+	model.scale = Vector3.ONE * size
+	model.position = -Vector3(box.get_center().x, box.position.y, box.position.z) * size
+	var root := Van.new()
+	root.add_child(model)
+	for side: String in spec.get("doors", {}):
+		root.doors.append([model.find_child(side, true, false), deg_to_rad(spec.doors[side])])
+	for wheel: String in ["wheel-fl", "wheel-fr", "wheel-rl", "wheel-rr"]:
+		root.wheels.append(model.find_child(wheel, true, false))
+	root.wheel_radius = 0.38 * size
+	return root
+
+
+## The van's model with its paint (the vertex colours listed in VANS) in the route's colour; everything
+## else on it, the windows, lights, tyres and trim, keeps the model's own colours.
+static func _painted(colour: String) -> Node3D:
 	var paint := Color.WHITE
 	for route: Dictionary in TerminalView.ROUTES:
 		if route.truck == colour:
-			paint = route.colour
+			paint = (route.colour as Color).srgb_to_linear()
 			break
-	var root := Node3D.new()
-	var body := Models.material(paint)
-	var dark := Models.material(Color8(34, 38, 46))
-	var glass := Models.material(Color8(120, 160, 190))
-	_box(root, Vector3(0, 1.55, 2.3), Vector3(2.2, 2.2, 4.6), body)
-	_box(root, Vector3(0, 1.0, 5.6), Vector3(2.1, 1.1, 2.0), body)
-	_box(root, Vector3(0, 2.0, 5.0), Vector3(2.0, 1.1, 0.9), glass)
-	_box(root, Vector3(0, 2.68, 2.3), Vector3(1.9, 0.12, 4.2), Models.material(Color8(236, 238, 240)))
-	_box(root, Vector3(0, 1.5, -0.02), Vector3(1.9, 1.9, 0.06), Models.material(paint.darkened(0.3)))
-	_box(root, Vector3(0, 0.5, 6.6), Vector3(2.1, 0.35, 0.15), dark)
-	for x: float in [-1.0, 1.0]:
-		for z: float in [1.2, 5.4]:
-			var wheel := MeshInstance3D.new()
-			var round_mesh := CylinderMesh.new()
-			round_mesh.top_radius = 0.42
-			round_mesh.bottom_radius = 0.42
-			round_mesh.height = 0.35
-			wheel.mesh = round_mesh
-			wheel.material_override = dark
-			wheel.rotation_degrees.z = 90
-			wheel.position = Vector3(x, 0.42, z)
-			root.add_child(wheel)
-	return root
+	var old: Array = VANS[colour].paint
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.55
+	var model := Models.scene("res://assets/models/vans/%s.glb" % VANS[colour].file)
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := ArrayMesh.new()
+		for i in part.mesh.get_surface_count():
+			var arrays: Array = part.mesh.surface_get_arrays(i)
+			var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+			for c in colours.size():
+				if colours[c].to_html(false) in old:
+					colours[c] = paint
+			arrays[Mesh.ARRAY_COLOR] = colours
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		part.mesh = mesh
+		part.material_override = material
+	return model
 
 
 static func _file(stem: String) -> Node3D:
@@ -126,17 +162,14 @@ static func _file(stem: String) -> Node3D:
 	return null
 
 
-## Scales a model to a length and lays that length along Z; rear: its back end at the origin.
-static func _fit(model: Node3D, length: float, turn: float, rear: bool) -> Node3D:
+## Scales a model to a length and lays that length along Z.
+static func _fit(model: Node3D, length: float, turn: float) -> Node3D:
 	var holder := Node3D.new()
 	holder.add_child(model)
 	var size := Models.bounds(holder).size
 	holder.rotation.y = deg_to_rad(turn) + (PI / 2.0 if size.x > size.z else 0.0)
 	var outer := Models.pivot(holder)
 	outer.scale = Vector3.ONE * (length / maxf(size.x, size.z))
-	if rear:
-		for child: Node3D in outer.get_children():
-			child.position.z += maxf(size.x, size.z) / 2.0
 	var root := Node3D.new()
 	root.add_child(outer)
 	return root

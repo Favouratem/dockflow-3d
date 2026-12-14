@@ -12,9 +12,9 @@ extends TerminalLayout
 
 const WIDTH := 21
 const LENGTH := 13
-const ORIGIN := Vector3(-128.0, 0.0, -23.0)  ## on the town of the standard hall
-const LAKE_CORNER := Vector2(-82.0, 19.0)  ## WorldMap's lake_x and lake_z beside the standard hall
-const YARD := 17.0  ## metres of van yard south of the grid
+const ORIGIN := Vector3(-128.0, 0.0, -36.0)  ## on the town of the standard hall
+const LAKE_CORNER := Vector2(-82.0, 3.0)  ## WorldMap's lake_x and lake_z beside the standard hall
+const YARD := 17.0  ## metres of van yard south of the grid, up to the street's pavement
 const SHORE_X := -76.0  ## the quay joins the land here
 const CRANE_X := 9  ## the crane stands over the line between this column and the next
 const VAN_BAYS := [3, 8, 13, 18]
