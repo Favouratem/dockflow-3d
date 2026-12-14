@@ -3,7 +3,7 @@ extends TruckTraffic
 ## The harbour's traffic, driven by SimView's calls like TruckTraffic: ships on the "inbound" side, vans
 ## on the "outbound" side.
 ##
-## A ship comes in from the west, waits at anchor south of the bridge, and moors with its bow to the
+## A ship comes in from the west, waits at anchor, and moors with its bow to the
 ## east once the berth is clear; emptied, it goes astern out to sea. Vans come up the west main road,
 ## enter the van yard at its east end, reverse into their bay and leave by the west exit.
 
@@ -121,6 +121,14 @@ func _docked_yaw(side: int) -> float:
 
 func _along(side: int) -> Vector3:
 	return Vector3(1, 0, 0) if side < 0 else Vector3(0, 0, -1)  # vans come from the south
+
+
+func _before_corner(_side: int, _at: Vector3) -> bool:
+	return false
+
+
+func _start_heading(side: int) -> Vector3:
+	return _along(side)
 
 
 func _model(colour: String) -> Node3D:

@@ -2,8 +2,8 @@ class_name TruckTraffic
 extends Node3D
 ## The trucks of the simulation, driving between the map edge and the dock doors.
 ##
-## Inbound trucks come along the north highway from the west edge and queue on it before the
-## north gate; outbound trucks come from the east edge along the south highway and queue before the
+## Inbound trucks come down the west main road from the north, turn onto the north highway and queue
+## round that corner before the north gate; outbound trucks come from the east edge along the south highway and queue before the
 ## south gate. A truck the simulation docks enters the gate, swings out and reverses into its door,
 ## once the truck leaving that door has pulled away. A leaving truck pulls out, turns and drives back
 ## the way it came. SimView calls approach(), dock() and depart() as the simulation's events come in.
@@ -52,7 +52,7 @@ func approach(side: int, key: String, colour: String) -> void:
 	if _trucks.has(key):
 		return
 	var start := _edge(side)
-	var node := _make(colour, start, _along(side))
+	var node := _make(colour, start, _start_heading(side))
 	_trucks[key] = {"node": node, "side": side, "door": -1, "mode": "queue", "route": [], "leg": 0}
 	_queues[side].append(key)
 	_retarget(side)
@@ -61,7 +61,8 @@ func approach(side: int, key: String, colour: String) -> void:
 ## Seconds from the map edge to the back of the queue: send a truck this early to be on time.
 func approach_time(side: int) -> float:
 	var slot := _slot(side, _queues[side].size())
-	return _edge(side).distance_to(slot) / HIGHWAY_SPEED
+	var way := _edge(side) - slot
+	return (absf(way.x) + absf(way.z)) / HIGHWAY_SPEED
 
 
 ## The simulation docked this truck: it drives in and reverses into the door. A truck that was
@@ -74,6 +75,8 @@ func dock(side: int, key: String, door: int, colour: String) -> void:
 	_retarget(side)
 	var route := arrival_route(side, door)
 	route[0] = _wp(trip.node.position, 0.0)
+	if _before_corner(side, trip.node.position):
+		route.insert(1, _wp(_corner(), ROAD_SPEED))
 	trip.route = route
 	trip.leg = 1
 	trip.door = door
@@ -144,8 +147,7 @@ func departure_route(side: int, door: int) -> Array:
 	var along := _along(side)
 	var highway := world.north_z if side < 0 else world.south_z
 	var lane := world.lane_z(highway, along.x < 0)
-	var edge := world.bounds.end.x if along.x < 0 else world.bounds.position.x  # back the way it came
-	return [
+	var route := [
 		_wp(_local(side, door, 0.0, 0.0), 0.0),
 		_wp(_local(side, door, 0.0, 11.5), YARD_SPEED),
 		_wp(_local(side, door, -6.0, 21.5), YARD_SPEED),
@@ -153,8 +155,14 @@ func departure_route(side: int, door: int) -> Array:
 		_wp(g - out * 5.0, ROAD_SPEED),
 		_wp(g + out * 2.0, ROAD_SPEED),
 		_wp(Vector3(g.x - along.x * 12.0, 0, lane), ROAD_SPEED),
-		_wp(Vector3(edge, 0, lane), HIGHWAY_SPEED),
 	]
+	if side < 0:  # back the way it came: up the west main road
+		var up := world.west_x + 9.25
+		route.append(_wp(Vector3(up, 0, lane), ROAD_SPEED))
+		route.append(_wp(Vector3(up, 0, _edge(side).z), HIGHWAY_SPEED))
+	else:
+		route.append(_wp(Vector3(world.bounds.end.x, 0, lane), HIGHWAY_SPEED))
+	return route
 
 
 func _process(delta: float) -> void:
@@ -217,11 +225,16 @@ func _retarget(side: int) -> void:
 		var slot := _slot(side, i)
 		var speed := HIGHWAY_SPEED if trip.node.position.distance_to(slot) > 80.0 else ROAD_SPEED
 		trip.route = [_wp(trip.node.position, 0.0), _wp(slot, speed)]
+		if _before_corner(side, trip.node.position) and not _before_corner(side, slot):
+			trip.route.insert(1, _wp(_corner(), speed))
 		trip.leg = 1
 
 
 ## Where the back of the trailer of the n-th queued truck stands, on the highway before the gate.
+## The first inbound truck stands there; the others behind it wait on the west main road, north of the junction.
 func _slot(side: int, n: int) -> Vector3:
+	if side < 0 and n > 0:
+		return Vector3(_corner().x, 0, world.north_z - WorldMap.MAIN_HALF - 6.0 - Models.TRUCK_LENGTH - (Models.TRUCK_LENGTH + QUEUE_GAP) * (n - 1))
 	return _gate_approach(side) - _along(side) * (Models.TRUCK_LENGTH + QUEUE_GAP) * (n + 1)
 
 
@@ -233,8 +246,22 @@ func _gate_approach(side: int) -> Vector3:
 
 
 func _edge(side: int) -> Vector3:
-	var along := _along(side)
-	return Vector3(world.bounds.position.x if along.x > 0 else world.bounds.end.x, 0, _lane(side))
+	if side < 0:
+		return Vector3(_corner().x, 0, world.bounds.position.y - WorldMap.NORTH_ROAD)
+	return Vector3(world.bounds.end.x, 0, _lane(side))
+
+
+## Where inbound trucks, coming south on the west main road, turn east onto the north one.
+func _corner() -> Vector3:
+	return Vector3(world.west_x - 9.25, 0, _lane(-1))
+
+
+func _before_corner(side: int, at: Vector3) -> bool:
+	return side < 0 and at.z < _corner().z - 1.0
+
+
+func _start_heading(side: int) -> Vector3:
+	return Vector3(0, 0, 1) if side < 0 else _along(side)
 
 
 ## The lane trucks arrive in: eastbound on the north highway, westbound on the south one.

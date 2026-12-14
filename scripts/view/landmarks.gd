@@ -285,9 +285,8 @@ func _waterfront(lot: Rect2) -> void:
 # ------------------------------------------------------------------ lake, roundabouts
 
 
-## The lake in the north-west corner, its shore, the arched bridge carrying the north main
-## road over it, a lighthouse island, a yacht and a pier.
-func lake(area: Rect2, road_z: float, road_half: float) -> void:
+## The lake in the north-west corner, its shore, a lighthouse island, a yacht and a pier.
+func lake(area: Rect2) -> void:
 	var water := Materials.water()
 	var sand := Models.material(Color8(222, 204, 150))
 	var corner := minf(40.0, area.size.x * 0.25)
@@ -306,39 +305,15 @@ func lake(area: Rect2, road_z: float, road_half: float) -> void:
 		disc.material_override = mat
 		disc.position = round_at + Vector3(0, top - 0.05, 0)
 		root.add_child(disc)
-	_bridge(area, road_z, road_half)
 	# The lake opens to the sea in the west.
 	var sea := Rect2(area.position.x - 700.0, area.position.y - 500.0, 700.0, area.size.y + 500.0)
 	_mesh_box(Vector3(sea.get_center().x, -0.15, sea.get_center().y), Vector3(sea.size.x, 0.1, sea.size.y), water)
 	_mesh_box(Vector3(sea.get_center().x, -0.21, sea.end.y + 2.0), Vector3(sea.size.x, 0.1, 4.0), sand)
-	# North of the road the lighthouse island, yachts and a pier; the harbour's quay lies south of it.
+	# The lighthouse island, yachts and a pier in the north; the harbour's quay lies in the south.
 	_lighthouse(Vector3(area.position.x + area.size.x * 0.45, 0, area.position.y + area.size.y * 0.3))
 	_yacht(Vector3(area.position.x + area.size.x * 0.8, 0, area.position.y + area.size.y * 0.25), deg_to_rad(40), 0.6)
 	_yacht(Vector3(area.position.x + area.size.x * 0.6, 0, area.position.y + area.size.y * 0.47), deg_to_rad(-25), 0.8)
 	_pier(Vector3(area.end.x, 0, area.position.y + area.size.y * 0.36), minf(70.0, area.size.x * 0.25))
-
-
-func _bridge(area: Rect2, road_z: float, road_half: float) -> void:
-	var x0 := area.position.x + 60.0
-	var x1 := area.end.x - 6.0
-	for side: float in [-1.0, 1.0]:
-		var z := road_z + side * (road_half + 4.2)
-		inst.add_box("white", Vector3((x0 + x1) / 2.0, 0.1, z), Vector3(x1 - x0, 1.1, 0.3))
-		# The arch: a white semicircle of short beams, with hangers down to the deck.
-		var span := x1 - x0
-		var rise := minf(24.0, span * 0.4)
-		var steps := 24
-		for i in steps:
-			var t0 := float(i) / steps
-			var t1 := float(i + 1) / steps
-			var a := Vector3(x0 + span * t0, sin(PI * t0) * rise, z)
-			var b := Vector3(x0 + span * t1, sin(PI * t1) * rise, z)
-			var mid := (a + b) / 2.0
-			var length := a.distance_to(b)
-			var basis := Basis(Vector3.BACK, atan2(b.y - a.y, b.x - a.x)).scaled_local(Vector3(length + 0.4, 1.2, 1.2))
-			inst.add("white", Transform3D(basis, mid))
-			if i % 2 == 0 and i > 0:
-				inst.add_box("white", Vector3(a.x, 0.0, z), Vector3(0.25, a.y, 0.25))
 
 
 func _lighthouse(at: Vector3) -> void:

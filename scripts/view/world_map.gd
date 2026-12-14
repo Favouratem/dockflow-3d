@@ -4,10 +4,10 @@ extends Node3D
 ## picture and spec, scaled to the 2D game's hall.
 ##
 ##  - Four 22 m main roads frame the warehouse site and run to the town edges. Inbound trucks
-##    come along the north main road from the west edge (over the lake bridge); outbound trucks
+##    come along the north main road from the north end of the west one; outbound trucks
 ##    leave on the south main road to the east edge (see TruckTraffic).
 ##  - One ring of blocks between the main roads and the edge, split by 10 m streets.
-##  - Landmarks where the picture has them: the lake with its bridge, lighthouse, yachts and pier
+##  - Landmarks where the picture has them: the lake with its lighthouse, yachts and pier
 ##    to the west; offices and the mega mall to the north; the hospital north-east; the fire
 ##    station east; the school south; houses, apartments and a playground round the rest.
 ##
@@ -18,6 +18,7 @@ const SPACING := 125.0  ## streets beyond the main roads (none fit in the small 
 const MAIN_HALF := 11.0  ## main roads: 22 m, three lanes each way
 const STREET_HALF := 5.0  ## streets: 10 m
 const SIDEWALK := 4.0
+const NORTH_ROAD := 90.0  ## the west main road runs this far past the north edge: inbound trucks queue on it
 const SEED := 20261207
 
 var layout: TerminalLayout
@@ -91,7 +92,7 @@ func build(terminal: TerminalLayout) -> void:
 	_pave_streets()
 	_driveways()
 	var lake := Rect2(bounds.position.x - 40.0, bounds.position.y - 40.0, lake_x - bounds.position.x + 40.0, lake_z - bounds.position.y + 40.0)
-	_landmarks.lake(lake, north_z, MAIN_HALF)
+	_landmarks.lake(lake)
 	_fill_blocks()
 	_edge_trees()
 	var drawn := _inst.build(self)
@@ -130,9 +131,9 @@ func _plan_streets() -> void:
 	var b := bounds
 	var mid_x := (west_x + east_x) / 2.0
 	# Main roads, edge to edge.
-	_street(true, north_z, MAIN_HALF, b.position.x, b.end.x, true)
+	_street(true, north_z, MAIN_HALF, west_x, b.end.x, true)  # the lake lies west of it
 	_street(true, south_z, MAIN_HALF, b.position.x, b.end.x, true)
-	_street(false, west_x, MAIN_HALF, b.position.y, b.end.y, true)
+	_street(false, west_x, MAIN_HALF, b.position.y - NORTH_ROAD, b.end.y, true)
 	_street(false, east_x, MAIN_HALF, b.position.y, b.end.y, true)
 	# Streets every 125 m outwards from the main roads; none across the lake.
 	var z := north_z - SPACING
@@ -396,5 +397,7 @@ func _edge_trees() -> void:
 			2: p = Vector2(b.position.x - _rng.randf() * 30.0, b.position.y + b.size.y * t)
 			_: p = Vector2(b.end.x + _rng.randf() * 30.0, b.position.y + b.size.y * t)
 		if p.x < lake_x and p.y < lake_z:
+			continue
+		if absf(p.x - west_x) < MAIN_HALF + SIDEWALK + 3.0 and p.y < north_z:
 			continue
 		_landmarks.tree(Vector3(p.x, 0, p.y))

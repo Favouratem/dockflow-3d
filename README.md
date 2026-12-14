@@ -152,8 +152,8 @@ with the 2D game's columns.
   MALL north, the HOSPITAL north-east, the FIRE STATION east, POLICE and a park west, the SCHOOL south-west, houses
   south and a playground south-east.
 - `scripts/view/landmarks.gd` fills the blocks: the 100 m BIZCORP tower, mega mall, hospital, fire station, police,
-  school with sports courts, apartments, suburban houses, parks with fountains, a playground, and on the lake an arched
-  bridge, lighthouse island, yachts and a pier. Each is its own function of simple shapes, so a model can replace it later.
+  school with sports courts, apartments, suburban houses, parks with fountains, a playground, and on the lake a
+  lighthouse island, yachts and a pier. Each is its own function of simple shapes, so a model can replace it later.
 - `scripts/view/instancer.gd` draws repeated models in batches (MultiMesh per chunk), so the city runs at 60 fps.
 - `scripts/view/truck_traffic.gd` drives 18 m semi trucks from the map edge along the main road to a queue before the
   gate. When the simulation docks one, it drives through the gate and reverses into its door once the truck leaving
