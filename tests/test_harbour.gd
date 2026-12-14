@@ -131,6 +131,25 @@ func test_whole_shifts() -> void:
 			check(sim.grade().won, "%s %d: %s" % [difficulty, seed_value, r])
 
 
+func test_the_crane_reaches_the_ship_and_the_landing_squares() -> void:
+	var quay := QuayView.new()
+	quay.build(HarbourLayout.new())
+	for target: Array in [[quay._land, HarbourLayout.landing_middle()], [quay._ship, HarbourLayout.berth()]]:
+		quay._hook = Vector3(target[0].x, target[0].y, QuayView.LOAD_DROP)
+		quay._pose_hook()
+		var crane := quay._spreader.get_parent() as Node3D
+		var at: Vector3 = crane.position + quay._spreader.position
+		check(Vector2(at.x - target[1].x, at.z - target[1].z).length() < 0.05, "%s %s" % [at, target[1]])
+		# The trolley of the model hangs right above the spreader.
+		var trolley := Vector3.ZERO
+		var node: Node3D = quay._trolley
+		while node != quay:
+			trolley = node.transform * trolley
+			node = node.get_parent()
+		check(Vector2(at.x - trolley.x, at.z - trolley.z).length() < 0.05 and absf(trolley.y - QuayView.BOOM_Y) < 0.05, "%s %s" % [at, trolley])
+	quay.free()
+
+
 func test_every_route_has_its_van() -> void:
 	for route in 4:
 		var colour: String = TerminalView.ROUTES[route].truck

@@ -283,6 +283,7 @@ The harbour's vans are in `assets/models/vans`, repainted in the route colours:
 |---|---|
 | `kei-van.glb` | [Kei Van by Polyfork](https://polyfork.dev/asset/kei-van-211ed5), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `boxy-delivery-van.glb` | [Boxy Delivery Van by Polyfork](https://polyfork.dev/asset/boxy-delivery-van-a3ceae), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../cranes/tower-crane-top.glb` (the harbour's crane) | [Tower Crane Top by Polyfork](https://polyfork.dev/asset/tower-crane-top-d8d9c9), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the mast under it is built in `quay_view.gd` |
 | `crew-minivan.glb`, `delivery-van.glb` | supplied by the author; the files name no source or licence |
 
 ## Sound and music

@@ -602,7 +602,7 @@ func _make_door_labels() -> void:
 			label.no_depth_test = true
 			label.position = layout.cell_to_world(doors[i]) + Vector3(0, TerminalView.WALL_HEIGHT + 1.2, side * 1.0)
 			if layout is HarbourLayout:
-				label.position = HarbourLayout.berth() + Vector3(0, QuayView.BOOM_Y + 2.0, 14.0) if side < 0 else layout.cell_to_world(doors[i]) + Vector3(0, 2.2, 10.0)
+				label.position = HarbourLayout.berth() + Vector3(-9.0, QuayView.BOOM_Y + 1.0, 14.0) if side < 0 else layout.cell_to_world(doors[i]) + Vector3(0, 2.2, 10.0)
 			terminal.add_child(label)
 			_door_labels["%d:%d" % [side, i]] = label
 
