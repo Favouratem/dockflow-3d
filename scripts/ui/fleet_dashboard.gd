@@ -391,7 +391,7 @@ func refresh(view: SimView) -> void:
 	var events := cfg.events_enabled
 	var found := FleetPanel.alerts(sim)
 	# The masthead and the dateline.
-	var day: String = view.options.get("day_title", SimView.DIFFICULTY_TITLES.get(view.difficulty, "") + " shift")
+	var day: String = view.options.get("day_title", view.shift_title() + ("" if view.options.has("custom") or view.options.get("test", false) else " shift"))
 	_ear_left.text = "FLEET EDITION\n%s" % shift_name(cfg.start_hour, cfg.shift_seconds)
 	var sky := "Fair weather"
 	if events:

@@ -46,7 +46,7 @@ var _grade: Label
 var _credits_row: Control
 var _doors: Label
 var _rule: Label
-var _routes: HBoxContainer
+var _routes: GridContainer
 var _help: Label
 var _selection: Label
 var _message: Label
@@ -186,8 +186,9 @@ func _build_dashboard() -> void:
 	_doors = _key_row("Doors", "[A]")
 	_rule = _key_row("Forklift rule", "[D]")
 	_dash.add_child(_dim("Routes"))
-	_routes = HBoxContainer.new()
-	_routes.add_theme_constant_override("separation", 10)
+	_routes = GridContainer.new()
+	_routes.columns = 2 * TerminalLayout.MAX_DOORS  # one row: a swatch and a name each
+	_routes.add_theme_constant_override("h_separation", 10)
 	_dash.add_child(_routes)
 	_dash.add_child(HSeparator.new())
 	_selection = UiTheme.label("", 14, UiTheme.HIGHLIGHT)
@@ -394,7 +395,7 @@ func refresh() -> void:
 	var cfg := sim.config
 	_clock.text = "%s  /  %s" % [UiTheme.clock(sim.now, cfg.start_hour), UiTheme.clock(cfg.shift_seconds, cfg.start_hour)]
 	_clock_bar.value = 100.0 * sim.now / cfg.shift_seconds
-	_difficulty.text = SimView.DIFFICULTY_TITLES[view.difficulty] + ("  |  Tutorial" if view.tutorial != null else "")
+	_difficulty.text = view.shift_title() + ("  |  Tutorial" if view.tutorial != null else "")
 	if view.options.has("day_title"):
 		_difficulty.text = view.options.day_title
 	if not view.replay.is_empty():
@@ -433,15 +434,17 @@ func refresh() -> void:
 	_values.credits.add_theme_color_override("font_color", UiTheme.ACCENT)
 	_doors.text = "Doors: " + view.door_mode_text()
 	_rule.text = "Forklift rule: " + sim.dispatch_rule.name
-	if _routes.get_child_count() != cfg.routes:
+	if _routes.get_child_count() != cfg.routes * 2:
 		for child in _routes.get_children():
 			child.queue_free()
+		var small := cfg.routes > 4  # a player's terminal can have 8
+		_routes.add_theme_constant_override("h_separation", 4 if small else 10)
 		for r in cfg.routes:
 			var swatch := ColorRect.new()
 			swatch.color = SimView.route_colour(r)
-			swatch.custom_minimum_size = Vector2(16, 16)
+			swatch.custom_minimum_size = Vector2(12, 16) if small else Vector2(16, 16)
 			_routes.add_child(swatch)
-			_routes.add_child(UiTheme.label("R%d" % (r + 1), 15))
+			_routes.add_child(UiTheme.label("R%d" % (r + 1), 12 if small else 15))
 	_selection.text = view.selection_text()
 	_selection.visible = _selection.text != ""
 	_help.text = "\n".join(view.help_lines())

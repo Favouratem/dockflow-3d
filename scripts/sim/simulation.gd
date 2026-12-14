@@ -136,6 +136,7 @@ func _init(scenario: ScenarioConfig, doors: DoorStrategies.Strategy = null, rule
 	kpi.travel_penalty_per_m = config.travel_penalty_per_m
 	# Random events use their own generator: arrivals are identical with events on or off.
 	random_events = config.events_enabled
+	credits = config.start_credits
 	_event_rng.seed = config.seed * 7919 + 17
 	_sky_rng.seed = config.seed * 104729 + 31
 	_plan_rng.seed = config.seed * 31337 + 5
@@ -768,7 +769,7 @@ func grade() -> Dictionary:
 	else:
 		var decided := kpi.loaded + kpi.missed
 		rate = 100.0 * kpi.loaded / decided if decided else 100.0
-	return Grading.shift_grade(rate, yard.size())
+	return Grading.shift_grade(rate, yard.size(), config.star_goals)
 
 
 func results() -> Dictionary:

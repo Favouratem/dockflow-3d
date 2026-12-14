@@ -2,7 +2,7 @@ class_name MenuScreen
 extends Control
 ## The main menu, over the live 3D town (the demo shift plays on behind it, the camera circling).
 ## On the left, over a navy fade, the DockFlow logo (assets/ui/logo.png) and the menu: Start shift
-## (Enter), Campaign (W), Tutorial (T), Replays (V), High scores (H), Settings (S), Quit (Esc). On the
+## (Enter), Campaign (W), Customise (C), Tutorial (T), Replays (V), High scores (H), Settings (S), Quit (Esc). On the
 ## right a card: the shift setup of the 2D game's menu (difficulty, door control, forklift rule,
 ## random events; Up/Down choose a row, Left/Right change it), or the page picked on the left.
 
@@ -12,6 +12,8 @@ signal quit_pressed
 signal settings_saved
 signal campaign_pressed(options: Dictionary)  ## play the campaign's next day (with the menu's choices)
 signal replay_pressed(path: String)
+signal custom_pressed(scenario: Dictionary)  ## play a CustomShift
+signal edit_pressed(title: String, data: Dictionary)  ## the editor: a saved terminal, or data as a new one
 
 const DIFFICULTIES := ["easy", "normal", "rush_hour"]
 const DOORS := ["manual", "fcfs", "greedy", "hungarian"]
@@ -28,12 +30,16 @@ var settings: GameSettings
 var scores: HighScores
 var campaign: Campaign
 var page := "main"
-var _choices := [1, 0, 0, 0]  ## difficulty, door, rule, events
+static var _choices := [1, 0, 0, 0]  ## kept when the scene is loaded again: difficulty, door, rule, events
 var _focus := 0
 var _rows: Array[Dictionary] = []  ## the selectors on the page shown: {name, values, index, label, panel}
 var _panel: PanelContainer
 var _body: VBoxContainer
 var _name_edit: LineEdit
+var _name_note: Label
+var _shift := {}  ## the custom shift in the form
+var _shift_was := ""  ## and the saved name it had; "" for a new one
+var _compact := false  ## the form's rows are small, so that all of them fit
 var _nav := {}  ## page -> its button in the menu column
 
 
@@ -89,7 +95,7 @@ func _build_side() -> void:
 	logo.texture = load(LOGO)
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = Vector2(SIDE_WIDTH - 14.0, (SIDE_WIDTH - 14.0) * 577.0 / 960.0)
+	logo.custom_minimum_size = Vector2(SIDE_WIDTH - 14.0, 266.0)
 	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(logo)
 	var buttons := VBoxContainer.new()
@@ -97,7 +103,8 @@ func _build_side() -> void:
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(buttons)
 	for b: Array in [["main", "Start shift", "Enter", _start], ["campaign", "Campaign", "W", func() -> void: show_page("campaign")],
-			["tutorial", "Tutorial", "T", _tutorial], ["replays", "Replays", "V", func() -> void: show_page("replays")],
+			["custom", "Customise", "C", func() -> void: show_page("custom")],
+				["tutorial", "Tutorial", "T", _tutorial], ["replays", "Replays", "V", func() -> void: show_page("replays")],
 			["scores", "High scores", "H", func() -> void: show_page("scores")],
 			["settings", "Settings", "S", func() -> void: show_page("settings")], ["quit", "Quit", "Esc", func() -> void: quit_pressed.emit()]]:
 		var button := _menu_button(b[1], b[2], b[3], b[0] == "main")
@@ -197,14 +204,18 @@ func show_page(which: String) -> void:
 	_rows.clear()
 	_focus = 0
 	_name_edit = null
+	_compact = which == "shift"
+	_body.add_theme_constant_override("separation", 4 if _compact else 10)
 	match which:
 		"main": _main_page()
 		"scores": _scores_page()
 		"settings": _settings_page()
 		"campaign": _campaign_page()
 		"replays": _replays_page()
+		"custom": _custom_page()
+		"shift": _shift_page()
 	for key: String in _nav:
-		_style_button(_nav[key], _nav[key].get_meta("primary"), key == which)
+		_style_button(_nav[key], _nav[key].get_meta("primary"), key == which or (key == "custom" and which == "shift"))
 	_recentre.call_deferred()
 
 
@@ -278,6 +289,206 @@ func _replays_page() -> void:
 		_body.add_child(button)
 	_centred("1 - 9 watch  |  in a replay: 1 2 3 speed, J last alert, click a forklift to follow it", 14, UiTheme.TEXT_DIM)
 	_back_button()
+
+
+# ------------------------------------------------------------------ the player's shifts and terminals
+
+
+func _custom_page() -> void:
+	_title("Customise", 40)
+	var shifts := Library.names(Library.SCENARIOS)
+	_heading("Your shifts", "New shift   N", _new_shift)
+	var list := _scroll_list(shifts.size(), 4)
+	if shifts.is_empty():
+		list.add_child(UiTheme.label("None yet. A shift sets the fleet, the trucks, the weather and the goals.", 15, UiTheme.TEXT_DIM))
+	for i in shifts.size():
+		var title := shifts[i]
+		var data := Library.fetch(Library.SCENARIOS, title)
+		var wrong := Library.terminal_error(CustomShift.clean(data).terminal)
+		var best: Variant = HighScores.load_from(Library.scores_path(title)).best()
+		var about := CustomShift.describe(data) + (".  Best %.0f" % best if best != null else "")
+		_item(list, title, about if wrong == "" else wrong, wrong != "", [
+			["Play   %d" % (i + 1) if i < 9 else "Play", _play_shift.bind(title)], ["Edit", _edit_shift.bind(title)],
+			["Delete", _confirm_delete.bind(Library.SCENARIOS, title)]])
+	var terminals := Library.names(Library.LAYOUTS)
+	_heading("Your terminals", "New terminal   T", _new_terminal)
+	list = _scroll_list(terminals.size() + 1, 4)
+	_item(list, Library.STANDARD, "The game's own hall: 30 x 32 m, 4 IN doors, 4 exits", false, [["Copy", _copy_terminal.bind("")]])
+	for title in terminals:
+		var layout := TerminalLayout.from_dict(Library.fetch(Library.LAYOUTS, title))
+		var about := "Unreadable file"
+		var fine := false
+		if layout != null:
+			fine = layout.problems().is_empty()
+			about = "%d x %d m, %d IN doors, %d exits, %d staging" % [layout.width * 2, layout.height * 2, layout.inbound_doors.size(),
+				layout.outbound_doors.size(), layout.staging_cells.size()]
+		_item(list, title, about if fine else about + ". Not finished", not fine, [["Edit", _edit_terminal.bind(title)], ["Copy", _copy_terminal.bind(title)],
+			["Delete", _confirm_delete.bind(Library.LAYOUTS, title)]])
+	_back_button()
+
+
+func _heading(text: String, action_text: String, action: Callable) -> void:
+	var row := HBoxContainer.new()
+	_body.add_child(row)
+	var label := UiTheme.label(text, 22, UiTheme.HIGHLIGHT, true)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	row.add_child(UiTheme.button(action_text, action, 16))
+
+
+## A list that shows up to `shown` items and scrolls beyond them.
+func _scroll_list(count: int, shown: int) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(660, 30.0 if count == 0 else mini(count, shown) * 64.0 - 6.0)
+	_body.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+	return list
+
+
+func _item(list: Control, title: String, about: String, wrong: bool, actions: Array) -> void:
+	var panel := PanelContainer.new()
+	var style := UiTheme.panel_style(NAVY, 0.9, 8)
+	style.set_content_margin_all(6)
+	style.content_margin_left = 12
+	panel.add_theme_stylebox_override("panel", style)
+	panel.custom_minimum_size = Vector2(0, 58)
+	list.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	panel.add_child(row)
+	var texts := VBoxContainer.new()
+	texts.add_theme_constant_override("separation", 0)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(texts)
+	texts.add_child(UiTheme.label(title, 17, UiTheme.TEXT, true))
+	var note := UiTheme.label(about, 13, UiTheme.HIGHLIGHT if wrong else UiTheme.TEXT_DIM)
+	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	texts.add_child(note)
+	for a: Array in actions:
+		var button := UiTheme.button(a[0], a[1], 15)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(button)
+
+
+func _play_shift(title: String) -> void:
+	var data := Library.fetch(Library.SCENARIOS, title)
+	if Library.terminal_error(CustomShift.clean(data).terminal) != "":
+		_edit_shift(title)
+		return
+	custom_pressed.emit(data)
+
+
+func _new_shift() -> void:
+	_shift = CustomShift.clean({"name": Library.unique_name(Library.SCENARIOS, "My shift")})
+	_shift_was = ""
+	show_page("shift")
+
+
+func _edit_shift(title: String) -> void:
+	_shift = CustomShift.clean(Library.fetch(Library.SCENARIOS, title))
+	_shift_was = title
+	show_page("shift")
+
+
+func _new_terminal() -> void:
+	edit_pressed.emit("", {})
+
+
+func _edit_terminal(title: String) -> void:
+	edit_pressed.emit(title, {})
+
+
+func _copy_terminal(title: String) -> void:
+	var data := Library.terminal(title)
+	if not data.is_empty():
+		data.name = title + " copy"
+	edit_pressed.emit("", data)
+
+
+func _confirm_delete(kind: String, title: String) -> void:
+	for child in _body.get_children():
+		_body.remove_child(child)
+		child.queue_free()
+	_rows.clear()
+	page = "delete"
+	_title("Delete \"%s\"?" % title, 28)
+	_centred("Its high scores go with it. This cannot be undone." if kind == Library.SCENARIOS
+		else "Shifts that use it will need another terminal. This cannot be undone.", 16, UiTheme.TEXT_DIM)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	_body.add_child(row)
+	row.add_child(UiTheme.button("Delete it", _delete.bind(kind, title), 18, 160))
+	row.add_child(UiTheme.button("Keep it   Esc", func() -> void: show_page("custom"), 18, 160))
+	_recentre.call_deferred()
+
+
+func _delete(kind: String, title: String) -> void:
+	Library.remove(kind, title)
+	show_page("custom")
+
+
+## The form of one custom shift: its name, its terminal and CustomShift.FIELDS.
+func _shift_page() -> void:
+	_title("New shift" if _shift_was == "" else "Edit shift", 28)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	_body.add_child(top)
+	top.add_child(UiTheme.label("Name", 17))
+	_name_edit = LineEdit.new()
+	_name_edit.text = _shift.name
+	_name_edit.max_length = Library.NAME_LENGTH
+	_name_edit.custom_minimum_size = Vector2(260, 0)
+	_name_edit.text_changed.connect(_on_shift_name)
+	_name_edit.text_submitted.connect(func(_t: String) -> void: _name_edit.release_focus())
+	top.add_child(_name_edit)
+	_name_note = UiTheme.label("", 14, UiTheme.BAD)
+	top.add_child(_name_note)
+	var terminals: Array = [Library.STANDARD]
+	terminals.append_array(Library.names(Library.LAYOUTS).filter(func(t: String) -> bool: return Library.terminal_error(t) == ""))
+	if not terminals.has(_shift.terminal):  # deleted or not finished
+		_shift.terminal = Library.STANDARD
+	_selector("Terminal", terminals, terminals.find(_shift.terminal), func(i: int) -> void: _shift.terminal = terminals[i])
+	for field in CustomShift.FIELDS:
+		_selector(field.title, CustomShift.labels(field), CustomShift.index_of(field, _shift[field.key]), _set_field.bind(field))
+	_centred("Doors and forklift rule: as on the Start shift page. Faults off turns emergencies off too.", 13, UiTheme.TEXT_DIM)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	_body.add_child(buttons)
+	buttons.add_child(UiTheme.button("Save and play   Enter", _save_shift.bind(true), 17, 200))
+	buttons.add_child(UiTheme.button("Save", _save_shift.bind(false), 17, 100))
+	buttons.add_child(UiTheme.button("Cancel   Esc", func() -> void: show_page("custom"), 17, 140))
+
+
+func _on_shift_name(text: String) -> void:
+	_shift.name = text
+	_name_note.text = ""
+
+
+func _set_field(i: int, field: Dictionary) -> void:
+	_shift[field.key] = field.values[i]
+
+
+func _save_shift(play: bool) -> void:
+	var title := Library.clean_name(_name_edit.text)
+	var error := Library.name_error(Library.SCENARIOS, title, _shift_was)
+	_shift.name = title
+	if error == "" and not Library.store(Library.SCENARIOS, title, _shift):
+		error = "The file could not be written: save again"
+	if error != "":
+		_name_note.text = error
+		_name_edit.grab_focus()
+		return
+	if play:
+		custom_pressed.emit(_shift)
+	else:
+		show_page("custom")
 
 
 func _play_day() -> void:
@@ -354,23 +565,36 @@ func _row_panel() -> PanelContainer:
 ## A row with a name and a value changed with < and > (or Left/Right when it has the focus).
 func _selector(title: String, values: Array, index: int, changed: Callable) -> void:
 	var panel := _row_panel()
+	var text_size := 16 if _compact else 20
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
-	var name_label := UiTheme.label(title, 20)
+	var name_label := UiTheme.label(title, text_size)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(name_label)
-	var row := {"values": values, "index": clampi(index, 0, values.size() - 1), "changed": changed, "panel": panel}
+	var row := {"values": values, "index": clampi(index, 0, values.size() - 1), "changed": changed, "panel": panel, "margin": 2 if _compact else 8}
 	var number := _rows.size()
-	box.add_child(UiTheme.button(" < ", func() -> void: _step(number, -1), 18))
-	var value := UiTheme.label("", 20, UiTheme.ACCENT, true)
-	value.custom_minimum_size = Vector2(160, 0)
+	box.add_child(_arrow(" < ", func() -> void: _step(number, -1)))
+	var value := UiTheme.label("", text_size, UiTheme.ACCENT, true)
+	value.custom_minimum_size = Vector2(230 if _compact else 160, 0)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(value)
-	box.add_child(UiTheme.button(" > ", func() -> void: _step(number, 1), 18))
+	box.add_child(_arrow(" > ", func() -> void: _step(number, 1)))
 	row.label = value
 	_rows.append(row)
 	_show_row(number)
+
+
+func _arrow(text: String, action: Callable) -> Button:
+	var button := UiTheme.button(text, action, 14 if _compact else 18)
+	if _compact:
+		for state in ["normal", "hover", "pressed"]:
+			var box := _panel.theme.get_stylebox(state, "Button").duplicate() as StyleBoxFlat
+			box.set_content_margin_all(2)
+			box.content_margin_left = 8
+			box.content_margin_right = 8
+			button.add_theme_stylebox_override(state, box)
+	return button
 
 
 func _step(number: int, by: int) -> void:
@@ -392,7 +616,8 @@ func _show_row(number: int) -> void:
 	if focused:
 		style.border_color = UiTheme.ACCENT
 		style.set_border_width_all(2)
-	style.set_content_margin_all(8)
+	style.set_content_margin_all(row.margin)
+	style.content_margin_left = 10
 	(row.panel as PanelContainer).add_theme_stylebox_override("panel", style)
 
 
@@ -429,6 +654,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_S: show_page("settings")
 			KEY_W: show_page("campaign")
 			KEY_V: show_page("replays")
+			KEY_C: show_page("custom")
 			KEY_T: _tutorial()
 			KEY_ESCAPE: quit_pressed.emit()
 			_: handled = false
@@ -436,6 +662,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_play_day()
 	elif page == "campaign" and key == KEY_N:
 		_new_week()
+	elif page == "custom" and key >= KEY_1 and key <= KEY_9:
+		var shifts := Library.names(Library.SCENARIOS)
+		if key - KEY_1 < shifts.size():
+			_play_shift(shifts[key - KEY_1])
+	elif page == "custom" and key == KEY_N:
+		_new_shift()
+	elif page == "custom" and key == KEY_T:
+		_new_terminal()
+	elif page == "shift" and (key == KEY_ENTER or key == KEY_KP_ENTER):
+		_save_shift(true)
+	elif (page == "shift" or page == "delete") and key == KEY_ESCAPE:
+		show_page("custom")
+	elif page == "delete":
+		handled = false
 	elif page == "replays" and key >= KEY_1 and key <= KEY_9:
 		var found := Replays.list()
 		if key - KEY_1 < found.size():

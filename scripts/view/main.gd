@@ -15,6 +15,13 @@ extends Node3D
 ##   --fire=n       set door n on fire (0-3 the IN doors, 4-7 the exit doors), with credits to pay
 ##   --brigade      and call the fire brigade at once
 ##   --nohud        hide the panels (town overviews)
+##   --layout=C:/path/terminal.json   the hall of a saved terminal
+##   --custom=name  play that custom shift
+##   --editor       the terminal editor, with the --layout if given
+##
+## The hall and the town are built once, from one terminal. A shift on another terminal (a custom
+## shift, the editor's test run, or the standard game after one of those) loads the scene again with
+## it: see _on_terminal().
 
 const PLAY_ZOOM := 58.0
 const MENU_ZOOM := 75.0
@@ -28,7 +35,12 @@ const MENU_SHIFT := Vector2(190.0, 110.0)  ## UI pixels right and up the hall mo
 @onready var city_traffic: CityTraffic = $CityTraffic
 @onready var sim_view: SimView = $Sim
 
+static var _next := {}  ## what to do after the scene is loaded again: {layout, action, args}
+static var _started := false  ## the command line counts for the first load only
+
 var layout := TerminalLayout.new(4, 4, 24)
+var layout_data := {}  ## the terminal the hall is built from, in its saved form; {} is the standard hall
+var editor := LayoutEditor.new()
 var settings := GameSettings.load_from()
 var scores := HighScores.load_from()
 var sounds := Sounds.new()
@@ -40,12 +52,14 @@ var weather := WeatherView.new()
 var responders := Responders.new()
 var night := NightLights.new()
 var campaign := Campaign.load_from()
-var _last_options := {}
 
 
 func _ready() -> void:
 	$Sun.rotation_degrees = Vector3(-38.0, -60.0, 0.0)  # warm late-afternoon sun, long shadows
 	var started := Time.get_ticks_msec()
+	var next := _next
+	_next = {}
+	_use_terminal(next.get("layout", {}) if _started else _layout_argument())
 	world.build(layout)
 	surroundings.build(layout)
 	terminal.build(layout)
@@ -58,6 +72,12 @@ func _ready() -> void:
 	ui.add_child(hud)
 	ui.add_child(results)
 	ui.add_child(menu)
+	ui.add_child(editor)
+	editor.visible = false
+	editor.closed.connect(_close_editor)
+	editor.test_pressed.connect(_test_run)
+	menu.custom_pressed.connect(_play_custom)
+	menu.edit_pressed.connect(_edit_terminal)
 	menu.settings = settings
 	menu.scores = scores
 	menu.campaign = campaign
@@ -67,7 +87,7 @@ func _ready() -> void:
 	menu.tutorial_pressed.connect(_start_tutorial)
 	menu.quit_pressed.connect(func() -> void: get_tree().quit())
 	menu.settings_saved.connect(_apply_settings)
-	results.back_pressed.connect(_to_menu)
+	results.back_pressed.connect(_leave_shift)
 	results.again_pressed.connect(_again)
 	results.next_day_pressed.connect(_next_day)
 	results.replay_pressed.connect(_play_replay)
@@ -97,12 +117,16 @@ func _ready() -> void:
 	sim_view.camera_rig = camera_rig
 	sim_view.setup(layout, terminal, traffic, sounds, hud)
 	sim_view.shift_over.connect(_on_shift_over)
-	sim_view.menu_requested.connect(_to_menu)
+	sim_view.menu_requested.connect(_leave_shift)
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
 	# The fire station, hospital and police station must be clickable.
 	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0).merge(world.fire_station).merge(world.hospital).merge(world.police)
 	camera_rig.focus(layout.center())
+	if _started:
+		callv(next.get("action", "_to_menu"), next.get("args", []))
+		return
+	_started = true
 	var args := OS.get_cmdline_user_args()
 	var direct := {}
 	var stay_on_menu := false
@@ -130,6 +154,12 @@ func _ready() -> void:
 		elif arg.begins_with("--page="):
 			stay_on_menu = true
 			direct.page = value
+		elif arg.begins_with("--custom="):
+			direct.custom = value
+		elif arg == "--editor":
+			direct.editor = true
+		elif arg.begins_with("--layout="):
+			direct.layout = layout_data
 	var screenshot := false
 	for arg in args:
 		screenshot = screenshot or arg.begins_with("--screenshot=")
@@ -137,6 +167,10 @@ func _ready() -> void:
 		_to_menu()
 		if direct.has("page"):
 			menu.show_page(direct.page)
+	elif direct.has("editor"):
+		_edit_terminal("", layout_data)
+	elif direct.has("custom"):
+		_play_custom(Library.fetch(Library.SCENARIOS, direct.custom))
 	elif direct.has("tutorial_step"):
 		_start_tutorial(menu.choices())
 		for i in direct.tutorial_step:
@@ -150,6 +184,8 @@ func _ready() -> void:
 		_start(options)
 	var sim := sim_view.sim
 	for arg in args:
+		if sim == null:
+			break  # a custom shift is loading its terminal
 		if arg.begins_with("--weather="):
 			sim.set_weather(Simulation.WEATHER_NAMES.find(arg.trim_prefix("--weather=")), sim.config.shift_seconds)
 		elif arg.begins_with("--fire="):
@@ -216,7 +252,7 @@ func _to_menu() -> void:
 	results.visible = false
 	menu.visible = true
 	menu.show_page("main")
-	sim_view.start({"difficulty": "normal", "door": "greedy", "rule": "edd", "events": false, "demo": true})
+	_demo()
 	camera_rig.focus(layout.center())
 	camera_rig.set_zoom(MENU_ZOOM)
 	# The hall in the open space right of the menu's logo column, above the setup card.
@@ -226,20 +262,124 @@ func _to_menu() -> void:
 	sounds.music("music_menu")
 
 
+## The quiet shift that plays behind the menu; it also ends whatever was played before.
+func _demo() -> void:
+	sim_view.start({"difficulty": "normal", "door": "greedy", "rule": "edd", "events": false, "demo": true})
+
+
 func _start(options: Dictionary) -> void:
 	options = options.duplicate()
 	options.speed = settings.speed
-	_last_options = options
 	_play(options)
+
+
+## Plays options on their own terminal: at once when the hall is already built from it, else after the
+## scene is loaded again.
+func _play(options: Dictionary) -> void:
+	_on_terminal(options.get("layout", {}), "_play_here", [options])
+
+
+func _on_terminal(data: Dictionary, action: String, args := []) -> void:
+	if TerminalLayout.key(data) == TerminalLayout.key(layout_data):
+		callv(action, args)
+		return
+	_next = {"layout": data, "action": action, "args": args}
+	var cover := CanvasLayer.new()  # the load takes a moment: say so
+	cover.layer = 100
+	var back := ColorRect.new()
+	back.color = MenuScreen.NAVY_DEEP
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(back)
+	var label := UiTheme.label("Building the terminal...", 28, UiTheme.ACCENT, true)
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	back.add_child(label)
+	add_child(cover)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().reload_current_scene()
+
+
+func _use_terminal(data: Dictionary) -> void:
+	var custom := TerminalLayout.from_dict(data) if not data.is_empty() else null
+	if custom != null and custom.problems().is_empty():
+		layout = custom
+		layout_data = data
+	elif not data.is_empty():
+		push_warning("this terminal cannot be played; using the standard hall")
+
+
+func _layout_argument() -> Dictionary:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--layout="):
+			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--layout=")))
+			return data if data is Dictionary else {}
+		if arg.begins_with("--custom="):
+			return Library.terminal(str(Library.fetch(Library.SCENARIOS, arg.trim_prefix("--custom=")).get("terminal", "")))
+	return {}
+
+
+## A custom shift, with the door control and forklift rule chosen on the menu.
+func _play_custom(scenario: Dictionary) -> void:
+	var setup := CustomShift.clean(scenario)
+	if Library.terminal_error(setup.terminal) != "":
+		_to_menu()
+		menu.show_page("custom")
+		return
+	var options := {"difficulty": "custom", "door": menu.choices().door, "rule": menu.choices().rule, "custom": setup}
+	var data := Library.terminal(setup.terminal)
+	if not data.is_empty():
+		options.layout = data
+	_start(options)
+
+
+## The terminal editor: a saved terminal by name, or data (a copy, a new one) under a new name.
+func _edit_terminal(title: String, data := {}) -> void:
+	_show_editor()
+	editor.open(title, data)
+
+
+func _show_editor() -> void:
+	sim_view.leave()
+	menu.visible = false
+	results.visible = false
+	_demo()
+	editor.visible = true
+	get_viewport().disable_3d = true  # the editor covers the town
+	sounds.music("music_menu")
+
+
+func _close_editor() -> void:
+	editor.visible = false
+	get_viewport().disable_3d = false
+	_to_menu()
+	menu.show_page("custom")
+
+
+## The editor's Test run: a normal shift on the terminal as drawn, and back to the editor after it.
+func _test_run(data: Dictionary) -> void:
+	get_viewport().disable_3d = false
+	editor.visible = false
+	var options := {"difficulty": "normal", "door": menu.choices().door, "rule": menu.choices().rule, "events": true,
+		"layout": data, "test": true}
+	_start(options)
+
+
+func _leave_shift() -> void:
+	if sim_view.options.get("test", false):
+		_show_editor()
+		editor.resume()
+	else:
+		_to_menu()
 
 
 ## The 2D game's tutorial setup: Easy, manual doors, FIFO, random events (held back), seed 7, 1x.
 func _start_tutorial(_choices: Dictionary) -> void:
-	_last_options = {"difficulty": "easy", "door": "manual", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1}
-	_play(_last_options)
+	_play({"difficulty": "easy", "door": "manual", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1})
 
 
-func _play(options: Dictionary) -> void:
+func _play_here(options: Dictionary) -> void:
 	menu.visible = false
 	results.visible = false
 	camera_rig.stop_orbit()
@@ -266,7 +406,6 @@ func _play_day(choices: Dictionary = {}) -> void:
 		choices = menu.choices()
 	var options := campaign.options_for_day(choices)
 	options.speed = settings.speed
-	_last_options = options
 	_play(options)
 
 
@@ -295,15 +434,18 @@ func _on_shift_over(summary: Dictionary) -> void:
 		campaign.save()
 		day_of = campaign
 	var rank := -2
+	var table := scores
+	if summary.options.has("custom"):  # a custom shift has its own table
+		table = HighScores.load_from(Library.scores_path(summary.options.custom.name))
 	if summary.record:
-		rank = scores.add({
+		rank = table.add({
 			"name": settings.player_name, "score": float(summary.results.score), "difficulty": summary.difficulty,
 			"on_time_rate_pct": float(summary.results.on_time_rate_pct), "date": Time.get_date_string_from_system(),
 		})
 		if rank >= 0:
 			sounds.play("depart")
 	sounds.music("music_menu")
-	results.show_results(summary, scores, rank, day_of, sim_view.replay_path)
+	results.show_results(summary, table, rank, day_of, sim_view.replay_path)
 	results.visible = true
 
 

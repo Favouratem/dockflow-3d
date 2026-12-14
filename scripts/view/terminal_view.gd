@@ -16,6 +16,11 @@ const ROUTES := [
 	{"colour": Color8(40, 110, 200), "truck": "Blue"},
 	{"colour": Color8(226, 170, 40), "truck": "Gold"},
 	{"colour": Color8(40, 160, 90), "truck": "Green"},
+	# A player's terminal can have more exits: the pack's other trucks, and its white and grey ones.
+	{"colour": Color8(238, 112, 30), "truck": "Orange"},
+	{"colour": Color8(60, 196, 208), "truck": "White"},
+	{"colour": Color8(232, 120, 176), "truck": "White"},
+	{"colour": Color8(128, 136, 150), "truck": "Gray"},
 ]
 const INBOUND_BLUE := Color8(28, 78, 170)
 const EXIT_RED := Color8(190, 30, 36)
@@ -24,6 +29,7 @@ const LINE_YELLOW := Color8(240, 196, 40)
 const LINE_WHITE := Color8(236, 236, 230)
 const MARKET := Color8(150, 90, 200)  ## the 2D game's purple MARKET tile
 const WALL_HEIGHT := 6.0
+const INNER_WALL := 1.7
 const DOOR_WIDTH := 4.2
 const CUT_HEIGHT := 1.2  ## a wall on the camera's side is cut down to this
 
@@ -42,6 +48,7 @@ func build(terminal: TerminalLayout) -> void:
 		child.queue_free()
 	forklifts.clear()
 	_sides.clear()
+	_inst = Instancer.new(100.0)
 	_rng.seed = 11
 	_templates()
 	_make_floor()
@@ -54,13 +61,17 @@ ENTRANCE %d" % (i + 1))
 ENTRANCE %d" % (i + 1))
 	for cell in layout.pillars:
 		_make_pillar(cell)
+	for cell in layout.walls:
+		_make_inner_wall(cell)
 	for cell in layout.staging_cells:
 		_make_staging(cell)
 	for cell in layout.forklift_homes:
 		if cell != layout.charger_cell:
 			_make_home(cell)
-	_make_charger()
-	_make_market(layout.market_cell)
+	if layout.charger_cell != TerminalLayout.NOWHERE:  # the editor's preview may not have them yet
+		_make_charger()
+	if layout.market_cell != TerminalLayout.NOWHERE:
+		_make_market(layout.market_cell)
 	_dress_walls()
 	_inst.build(self)
 
@@ -83,6 +94,7 @@ func _templates() -> void:
 	_inst.register_box("bay_in_fill", Models.material(Color8(70, 100, 160)))
 	_inst.register_box("bay_out_fill", Models.material(Color8(160, 74, 72)))
 	_inst.register_box("hazard_black", Models.material(Color8(30, 30, 32)))
+	_inst.register_box("inner_wall", Models.material(Color8(176, 182, 190)))
 	_inst.register_box("concrete", Models.material(Color8(200, 198, 192)))
 
 
@@ -194,6 +206,14 @@ func _make_pillar(cell: Vector2i) -> void:
 		_inst.add_box("line", at + edge, Vector3(0.1, 0.02, 1.9), 0.0, 0.0, 0.0, false)
 
 
+## An inner wall of a player's terminal: low, so that the floor behind it stays in view.
+func _make_inner_wall(cell: Vector2i) -> void:
+	var s := TerminalLayout.CELL_SIZE
+	var at := layout.cell_to_world(cell)
+	_inst.add_box("inner_wall", at, Vector3(s, INNER_WALL, s))
+	_inst.add_box("line", at + Vector3(0, INNER_WALL, 0), Vector3(s, 0.1, s))
+
+
 ## A staging slot: a painted square (SimView draws the pallets staged on it).
 func _make_staging(cell: Vector2i) -> void:
 	var at := layout.cell_to_world(cell)
@@ -218,7 +238,10 @@ func _dress_walls() -> void:
 	var h := layout.height * s
 	var strip := s - 0.45  # just inside the wall, in the border cell
 	# West wall: two short racks of spare stock and stacks of empty pallets.
+	var charger_z := layout.cell_to_world(layout.charger_cell).z
 	for z in [9.0, 21.0]:
+		if z > h - 5.0:
+			continue
 		_inst.add("shelf", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(0.7, 0.55, 0.35)), Vector3(strip, 0, z)))
 		for level in [0.0, 1.2, 2.3]:
 			for dz in [-1.0, 1.0]:
@@ -227,10 +250,14 @@ func _dress_walls() -> void:
 					var size := 0.4 if box == "box" else 0.6
 					_inst.add(box, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), Vector3(strip, level + 0.1, z + dz)))
 	for z in [14.0, 16.0, 27.0]:
+		if z > h - 3.0:
+			continue
 		for k in _rng.randi_range(3, 7):
 			_inst.add("pallet", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3.ONE * 0.6), Vector3(strip, k * 0.1, z)))
 	# East wall, south of the charger: cardboard waiting to be flattened.
 	for z in [15.0, 17.0]:
+		if absf(z - charger_z) < 5.0:
+			continue
 		for k in 2:
 			_inst.add("box_small", Transform3D(Basis(Vector3.UP, _rng.randf() * 0.4).scaled(Vector3.ONE * 0.7), Vector3(w - strip, k * 0.55, z)))
 	# Hand pallet trucks and extinguishers between the doors.
@@ -239,6 +266,8 @@ func _dress_walls() -> void:
 		var z: float = (s - 0.4) if side < 0 else (h - s + 0.4)
 		for i in doors.size():
 			var x := (doors[i].x + 2.0) * s  # between this door and the next
+			if x > w - s:
+				continue
 			_extinguisher(Vector3(x - 0.5, 0, z))
 			if i % 2 == 0:
 				var hand := Models.warehouse("handpallettruck.fbx", Color8(220, 60, 40))
@@ -250,7 +279,8 @@ func _dress_walls() -> void:
 				add_child(hand)
 	# Lamps high on the long walls, lighting the floor.
 	for x in [s / 2.0 + 0.4, w - s / 2.0 - 0.4]:
-		for z in [8.0, 16.0, 24.0]:
+		for part in [0.25, 0.5, 0.75]:
+			var z: float = h * part
 			var lamp := OmniLight3D.new()
 			lamp.light_color = Color8(255, 244, 220)
 			lamp.light_energy = 0.6

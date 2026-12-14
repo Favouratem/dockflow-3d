@@ -34,6 +34,8 @@ var charge_cost := 20
 var repair_cost := 35
 var door_repair_cost := 25
 var credits_per_pallet := 1
+var start_credits := 0
+var star_goals := "standard"  ## Grading.GOALS: a custom shift can have easier or harder stars
 # New in 3D: weather and fires, both part of the random events.
 ## Clear spells last this long on average before rain or snow comes.
 var weather_clear_mean_s := 3600
@@ -174,10 +176,12 @@ func errors() -> PackedStringArray:
 	for name in ["charge_cost", "repair_cost", "door_repair_cost", "credits_per_pallet",
 			"speed_upgrade_cost", "speed_upgrade_pct", "extra_forklift_cost", "max_extra_forklifts",
 			"battery_upgrade_cost", "battery_upgrade_pct", "handling_time_s", "departure_stagger_s", "travel_penalty_per_m",
-			"fire_min_credits", "fire_call_cost", "floodlight_cost", "priority_pct", "priority_bonus",
+			"start_credits", "fire_min_credits", "fire_call_cost", "floodlight_cost", "priority_pct", "priority_bonus",
 			"priority_lead_s", "cold_truck_pct", "break_grace_s", "ambulance_cost", "police_cost", "theft_min_staged"]:
 		if get(name) < 0:
 			out.append("%s must be >= 0, got %s" % [name, get(name)])
+	if not Grading.GOALS.has(star_goals):
+		out.append("star_goals must be one of %s, got %s" % [Grading.GOALS.keys(), star_goals])
 	if start_hour < 0 or start_hour > 23:
 		out.append("start_hour must be 0 to 23, got %d" % start_hour)
 	if not ["", "rain", "snow", "clear"].has(forced_weather):

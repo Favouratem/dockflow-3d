@@ -1,7 +1,7 @@
 class_name Replays
 extends RefCounted
 ## Recorded shifts (user://replays/*.json): the shift's options (difficulty, seed, door strategy,
-## rule, start hour, weather), what a campaign day brought along (credits and upgrades), the
+## rule, start hour, weather; a custom shift's setup and its terminal), what a campaign day brought along (credits and upgrades), the
 ## player's actions (Simulation.act, with the simulated second of each) and the result. The
 ## simulation is deterministic, so playing the actions again at the same seconds replays the shift.
 
@@ -84,14 +84,14 @@ static func describe(data: Dictionary) -> String:
 	var o: Dictionary = data.get("options", {})
 	return "%s  %s  seed %d  %s  %d pts  %.1f %%" % [
 		str(data.get("date", "")).substr(0, 16).replace("T", " "),
-		SimView.DIFFICULTY_TITLES.get(o.get("difficulty", "normal"), "?"),
+		o.custom.get("name", "Custom") if o.has("custom") else SimView.DIFFICULTY_TITLES.get(o.get("difficulty", "normal"), "?"),
 		o.get("seed", 0), "*".repeat(int(data.get("stars", 0))) + "-".repeat(3 - int(data.get("stars", 0))),
 		int(data.get("score", 0)), float(data.get("on_time_rate_pct", 0.0))]
 
 
 static func _plain(options: Dictionary) -> Dictionary:
 	var plain := {}
-	for key in ["difficulty", "door", "rule", "events", "seed", "start", "weather", "day"]:
+	for key in ["difficulty", "door", "rule", "events", "seed", "start", "weather", "day", "custom", "layout"]:
 		if options.has(key):
 			plain[key] = options[key]
 	return plain

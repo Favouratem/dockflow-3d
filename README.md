@@ -27,7 +27,7 @@ a shift with those choices at once.
 (a demo shift plays on, the camera circling), and on the right the shift setup (as the 2D game): Up/Down choose
 a row and Left/Right change it: difficulty (Easy, Normal,
 Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO, EDD, nearest, weighted) and
-random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, V the replays,
+random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, C your own terminals and shifts, V the replays,
 S the settings (sound, volumes, start speed, player name), T the tutorial, Esc quits.
 
 **Campaign** (W): a week of five shifts. Monday is calm (Easy, clear sky), Tuesday normal, Wednesday snows all day,
@@ -35,6 +35,21 @@ Thursday is the late shift (14:00-22:00, into the dark) and Friday is rush hour.
 won day are multiplied by 10 plus the day's stars (200 credits and 2 stars carry 2400 credits), and they carry over
 to the next day with the market upgrades bought. A day needs at least one star to move on; a lost
 day is played again. After Friday the week's score is the sum of its days. Saved in `campaign.json`.
+
+**Customise** (C): your own terminals and shifts, played beside the campaign.
+
+- *Terminals* are drawn in the terminal editor (T on the Customise page, or Edit / Copy): pick a tool and click or drag
+  on the grid, right button erases. IN doors go in the top wall and exit doors in the bottom one (1 to 8 each, at least
+  2 squares apart); staging, forklift bays, inner walls, pillars, the charger and the market go anywhere inside (the
+  charger against the right-hand wall). Halls are 18 x 24 m to 54 x 44 m. The right side shows the hall in 3D and what
+  still keeps it from being played, with the squares marked. Keys: 1-9 tools, arrows and Space (Delete erases),
+  Ctrl+Z / Ctrl+Y, Ctrl+S save, F5 test run (a normal shift on the terminal as drawn, not recorded; Esc goes back to
+  the editor), Esc close.
+- *Shifts* (N) set the terminal, forklifts, length and start hour, how often trucks come and leave, pallets per truck,
+  special cargo, weather, faults, emergencies, driver breaks, starting credits and star goals. Each has its own
+  high-score table. 1-9 play them; door control and forklift rule are the ones chosen for Start shift.
+
+Saved as JSON in `layouts/` and `scenarios/` in the user data folder; copy a file there to share it.
 
 **Replays** (V): every finished shift is recorded (`replays/*.json`, the newest 20): its options, seed and the
 player's actions with the simulated second of each. The simulation is deterministic, so a replay plays the same
@@ -101,6 +116,12 @@ with the 2D game's columns.
 | `tests` | Simulation tests |
 
 ## How it is built
+
+- Custom terminals: `scripts/sim/terminal_layout.gd` reads and checks the saved form (`from_dict`, `problems`),
+  `scripts/game/layout_draft.gd` holds the design with its tools and undo, `scripts/ui/layout_editor.gd` is the screen,
+  `scripts/game/custom_shift.gd` the shift form's fields and `scripts/game/library.gd` the files. The hall and town are
+  built once per scene: for a shift on another terminal `main.gd` loads the scene again (about 0.4 s). Check runs:
+  `--layout=file.json`, `--custom=name`, `--editor`.
 
 - `scripts/sim/terminal_layout.gd`: the game uses `TerminalLayout.new(4, 4, 24)`, the 2D game's floor plan:
   15 x 16 cells of 2 m, four delivery doors on the north wall and four exit doors on the south, 24 staging slots,

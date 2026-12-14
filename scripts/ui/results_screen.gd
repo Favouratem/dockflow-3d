@@ -64,6 +64,9 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	list.add_child(UiTheme.label("Shift complete", 34, UiTheme.ACCENT, true))
 	list.add_child(UiTheme.label("Score %.0f" % results.score, 44, UiTheme.TEXT, true))
 	var note := "Not recorded (tutorial)" if not summary.get("replay", false) else "Replay"
+	var testing: bool = summary.options.get("test", false)
+	if testing:
+		note = "Test run: not recorded"
 	var colour := UiTheme.TEXT_DIM
 	if rank >= 0:
 		note = "New high score! Rank #%d" % (rank + 1)
@@ -107,6 +110,8 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	table_box.add_theme_constant_override("separation", 10)
 	right.add_child(table_box)
 	table_box.add_child(UiTheme.label("High scores", 34, UiTheme.ACCENT, true))
+	if summary.options.has("custom"):
+		table_box.add_child(UiTheme.label(summary.options.custom.get("name", ""), 18, UiTheme.TEXT_DIM))
 	table_box.add_child(score_table(scores, rank))
 	var fill := Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -125,7 +130,7 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	if _replay_path != "":
 		var path := _replay_path
 		buttons.add_child(UiTheme.button("Replay   V", func() -> void: replay_pressed.emit(path), 18, 140))
-	buttons.add_child(UiTheme.button("Menu   Enter / Esc", func() -> void: back_pressed.emit(), 18, 200))
+	buttons.add_child(UiTheme.button("Back to editor   Esc" if testing else "Menu   Enter / Esc", func() -> void: back_pressed.emit(), 18, 200))
 	_recentre.call_deferred()
 
 

@@ -31,7 +31,7 @@ signal menu_requested
 
 const BASE_SPEED := 30  ## simulated seconds per real second at 1x: a shift lasts 16 minutes
 const SPEEDS := [1, 2, 4]
-const DIFFICULTY_TITLES := {"easy": "Easy", "normal": "Normal", "rush_hour": "Rush hour"}
+const DIFFICULTY_TITLES := {"easy": "Easy", "normal": "Normal", "rush_hour": "Rush hour", "custom": "Custom"}
 const PICK_PIXELS := 40.0
 const TAG_COLOURS := {"ok": Color8(140, 240, 150), "low": Color8(255, 200, 60), "empty": Color8(255, 90, 80)}
 const MANUAL := "manual"
@@ -120,6 +120,8 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 ## Starts a shift. options: difficulty, door (manual, fcfs, greedy, hungarian), rule, events (bool),
 ## seed (-1 or missing: from the clock), tutorial (bool), demo (bool), speed (1, 2 or 4),
 ## start (the start hour: 6 or 14 for the late shift), weather ("", rain, snow or clear: all shift),
+## custom (a CustomShift, instead of difficulty, events, start and weather), layout (the terminal's
+## saved form, which main.gd builds the hall from), test (the editor's test run: not recorded),
 ## carry ({credits, upgrades} from the campaign's day before), replay (a Replays file's data).
 func start(shift_options: Dictionary) -> void:
 	_close_log()
@@ -131,8 +133,18 @@ func start(shift_options: Dictionary) -> void:
 	var seed_value: int = options.get("seed", -1)
 	if seed_value < 0:
 		seed_value = int(Time.get_unix_time_from_system()) % 100000
-	var config := ScenarioConfig.game(difficulty, seed_value, options.get("events", true), options.get("start", 6))
-	config.forced_weather = options.get("weather", "")
+	if not demo:
+		options.seed = seed_value  # the replay needs the seed this shift really had
+	var config: ScenarioConfig
+	if options.has("custom"):
+		difficulty = "custom"
+		config = CustomShift.config(options.custom, seed_value)
+	else:
+		config = ScenarioConfig.game(difficulty, seed_value, options.get("events", true), options.get("start", 6))
+		config.forced_weather = options.get("weather", "")
+	config.inbound_doors = layout.inbound_doors.size()
+	config.outbound_doors = layout.outbound_doors.size()
+	config.staging_slots = layout.staging_cells.size()
 	var strategy := DoorStrategies.make("fcfs" if door == MANUAL else door)
 	sim = Simulation.new(config, strategy, DispatchRules.make(rule), layout)
 	sim.auto_doors = door != MANUAL
@@ -147,7 +159,7 @@ func start(shift_options: Dictionary) -> void:
 	tutorial = Tutorial.new(self) if options.get("tutorial", false) else null
 	if tutorial:
 		tutorial.begin()
-	record = not demo and tutorial == null and replay.is_empty()
+	record = not demo and tutorial == null and replay.is_empty() and not options.get("test", false)
 	if record:
 		_log = EventLog.new()
 		_log.open(seed_value)
@@ -276,6 +288,15 @@ func _finish() -> void:
 		replay_path = Replays.save(options, sim, options.get("carry", {}))
 	shift_over.emit({"results": sim.results(), "grade": sim.grade(), "difficulty": difficulty, "record": record,
 		"options": options, "sim": sim, "replay": not replay.is_empty()})
+
+
+## What the shift is called: its difficulty, a custom shift's name, or the editor's test run.
+func shift_title() -> String:
+	if options.get("test", false):
+		return "Test run"
+	if options.has("custom"):
+		return options.custom.get("name", "Custom")
+	return DIFFICULTY_TITLES.get(difficulty, "")
 
 
 ## Leaves the shift for the menu: the log is closed and the scene keeps running as the demo.
