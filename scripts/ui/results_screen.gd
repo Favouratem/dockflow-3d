@@ -99,7 +99,7 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	list.add_child(HSeparator.new())
 	for row: Array in LABELS:
 		var line := HBoxContainer.new()
-		var name_label := UiTheme.label(row[1], 18, UiTheme.TEXT_DIM)
+		var name_label := UiTheme.label(String(row[1]).replace("truck dwell", "ship in port").replace("yard wait", "wait at anchor") if summary.sim is HarbourSim else row[1], 18, UiTheme.TEXT_DIM)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(name_label)
 		line.add_child(UiTheme.label(row[2] % results[row[0]], 18, UiTheme.TEXT, true))

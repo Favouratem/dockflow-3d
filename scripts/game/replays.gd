@@ -84,7 +84,7 @@ static func describe(data: Dictionary) -> String:
 	var o: Dictionary = data.get("options", {})
 	return "%s  %s  seed %d  %s  %d pts  %.1f %%" % [
 		str(data.get("date", "")).substr(0, 16).replace("T", " "),
-		o.custom.get("name", "Custom") if o.has("custom") else SimView.DIFFICULTY_TITLES.get(o.get("difficulty", "normal"), "?"),
+		o.custom.get("name", "Custom") if o.has("custom") else ("Harbour " if o.get("layout", {}).has("harbour") else "") + SimView.DIFFICULTY_TITLES.get(o.get("difficulty", "normal"), "?"),
 		o.get("seed", 0), "*".repeat(int(data.get("stars", 0))) + "-".repeat(3 - int(data.get("stars", 0))),
 		int(data.get("score", 0)), float(data.get("on_time_rate_pct", 0.0))]
 

@@ -39,7 +39,7 @@ func build(layout: TerminalLayout) -> void:
 	scale = Vector3.ONE * SCALE
 	rotation.y = -PI / 2.0  # its front (+Z) faces west, into the hall
 	var wall_face := (layout.width - 0.5) * TerminalLayout.CELL_SIZE - 0.3
-	position = Vector3(wall_face + area.position.y * SCALE, 0, layout.cell_to_world(layout.charger_cell).z)
+	position = layout.origin * Vector3(1, 0, 0) + Vector3(wall_face + area.position.y * SCALE, 0, layout.cell_to_world(layout.charger_cell).z)
 	_floor()
 	_structure()
 	_sign()

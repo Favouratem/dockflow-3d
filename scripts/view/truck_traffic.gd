@@ -86,7 +86,7 @@ func depart(side: int, door: int) -> void:
 		var trip: Dictionary = _trucks[key]
 		if trip.side == side and trip.door == door and (trip.mode == "docked" or trip.mode == "dock"):
 			trip.node.position = _dock(side, door)  # one still reversing in has arrived
-			trip.node.rotation.y = _yaw(_out(side))
+			trip.node.rotation.y = _docked_yaw(side)
 			trip.route = departure_route(side, door)
 			trip.leg = 1
 			trip.mode = "leave"
@@ -169,7 +169,7 @@ func _process(delta: float) -> void:
 			"dock":
 				if _door_clear(trip.side, trip.door, key) and _drive(trip, dt):
 					trip.mode = "docked"
-					trip.node.rotation.y = _yaw(_out(trip.side))
+					trip.node.rotation.y = _docked_yaw(trip.side)
 			"leave":
 				if _drive(trip, dt):
 					trip.node.queue_free()
@@ -244,11 +244,20 @@ func _lane(side: int) -> float:
 
 
 func _make(colour: String, at: Vector3, heading: Vector3) -> Node3D:
-	var truck := Models.truck(colour)
+	var truck := _model(colour)
 	truck.position = at
 	truck.rotation.y = _yaw(heading)
 	add_child(truck)
 	return truck
+
+
+func _model(colour: String) -> Node3D:
+	return Models.truck(colour)
+
+
+## Which way a docked truck points.
+func _docked_yaw(side: int) -> float:
+	return _yaw(_out(side))
 
 
 func _dock(side: int, door: int) -> Vector3:

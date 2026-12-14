@@ -407,7 +407,7 @@ func refresh() -> void:
 		_speed.text = "Speed %dx" % view.speed
 		_speed.add_theme_color_override("font_color", UiTheme.TEXT)
 	# The yard.
-	_yard_title.text = "Yard (%d waiting)" % sim.yard.size()
+	_yard_title.text = "%s (%d waiting)" % ["At anchor" if view.harbour else "Yard", sim.yard.size()]
 	_yard.queue_redraw()
 	# The dashboard.
 	var live := sim.live_kpis()
@@ -416,7 +416,7 @@ func refresh() -> void:
 	_values.missed.text = str(live.missed)
 	_values.missed.add_theme_color_override("font_color", UiTheme.BAD if live.missed > 0 else UiTheme.TEXT)
 	_values.rate.text = "%.1f %%" % live.on_time_rate_pct
-	_values.queue.text = "%d trucks" % live.yard_queue
+	_values.queue.text = "%d %s" % [live.yard_queue, "ships" if view.harbour else "trucks"]
 	_values.util.text = "%.0f %%" % live.utilisation_pct
 	_values.score.text = "%.0f" % live.score
 	_values.score.add_theme_color_override("font_color", UiTheme.ACCENT)
@@ -504,7 +504,7 @@ func _refresh_tutorial() -> void:
 		return
 	var step: Dictionary = tut.step()
 	_tut_title.text = step.title
-	_tut_count.text = "Tutorial %d/%d" % [tut.index + 1, Tutorial.STEPS.size()]
+	_tut_count.text = "Tutorial %d/%d" % [tut.index + 1, tut.steps.size()]
 	_tut_text.text = step.text
 	var reading: bool = step.get("done", "") == ""
 	_tut_next.visible = reading
@@ -588,7 +588,7 @@ class YardList extends Control:
 			draw_style_box(UiTheme.panel_style(UiTheme.PANEL_LIGHT.lightened(0.1) if selected else UiTheme.PANEL_LIGHT, 1.0, 8), rect)
 			if selected:
 				draw_rect(rect, UiTheme.ACCENT, false, 2.0)
-			draw_string(font, rect.position + Vector2(10, 20), "Truck %d" % (truck.id + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UiTheme.TEXT)
+			draw_string(font, rect.position + Vector2(10, 20), "%s %d" % [hud.view.truck_word(), truck.id + 1], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UiTheme.TEXT)
 			var wait := sim.now - truck.arrival_s
 			var colour := UiTheme.BAD if wait > WAIT_WARNING_S else UiTheme.TEXT_DIM
 			draw_string(font, rect.position + Vector2(10, 38), "%d pallets | waiting %s" % [truck.pallets.size(), UiTheme.countdown(wait)], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, colour)
@@ -608,7 +608,7 @@ class YardList extends Control:
 			var y := 4 + shown * (CARD_H + 6.0) + 16
 			draw_string(font, Vector2(10, y), "+%d more" % (sim.yard.size() - shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
 		if sim.yard.is_empty():
-			draw_string(font, Vector2(10, 24), "No trucks waiting", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
+			draw_string(font, Vector2(10, 24), "No ships waiting" if hud.view.harbour else "No trucks waiting", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiTheme.TEXT_DIM)
 
 
 ## The tutorial's pulsing frames round panels.

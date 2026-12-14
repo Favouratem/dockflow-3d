@@ -27,6 +27,7 @@ const FOR_EVENT := {
 	"TRUCK_ARRIVED": "gravel",
 	"COLD_SPOILED": "miss", "PRIORITY_LOADED": "priority", "BREAK_STARTED": "break_bell",
 	"BREAK_OVER": "break_bell", "FORKLIFT_TO_CHARGER": "forklift_beep", "PICKED": "",
+	"GUST_STARTED": "miss", "GUST_OVER": "dock",
 }
 ## A cue that has a stand-in among the 2D game's cues while it is not generated.
 const FALLBACK := {"fire_alarm": "miss", "alarm_injury": "miss", "theft_alarm": "brake_short", "priority": "load",

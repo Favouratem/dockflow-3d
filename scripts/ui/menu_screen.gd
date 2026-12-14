@@ -19,6 +19,7 @@ const DIFFICULTIES := ["easy", "normal", "rush_hour"]
 const DOORS := ["manual", "fcfs", "greedy", "hungarian"]
 const RULES := ["fifo", "edd", "nearest", "weighted"]
 const EVENTS := ["on", "off"]
+const PLACES := ["warehouse", "harbour"]
 const VOLUMES := ["0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"]
 const LOGO := "res://assets/ui/logo.png"
 const SIDE_WIDTH := 520.0  ## the logo and menu column, in UI pixels
@@ -28,9 +29,11 @@ const BLUE := Color8(36, 96, 200)
 
 var settings: GameSettings
 var scores: HighScores
+var harbour_scores: HighScores
+var _best: Label
 var campaign: Campaign
 var page := "main"
-static var _choices := [1, 0, 0, 0]  ## kept when the scene is loaded again: difficulty, door, rule, events
+static var _choices := [1, 0, 0, 0, 0]  ## kept when the scene is loaded again: difficulty, door, rule, events, place
 var _focus := 0
 var _rows: Array[Dictionary] = []  ## the selectors on the page shown: {name, values, index, label, panel}
 var _panel: PanelContainer
@@ -194,6 +197,11 @@ func choices() -> Dictionary:
 	}
 
 
+## True when the shift setup says harbour.
+func at_harbour() -> bool:
+	return PLACES[_choices[4]] == "harbour"
+
+
 func show_page(which: String) -> void:
 	if page == "settings" and which != "settings":
 		_save_settings()
@@ -235,9 +243,12 @@ func _main_page() -> void:
 	var title := UiTheme.label("Shift setup", 28, UiTheme.ACCENT, true)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	var best: Variant = scores.best() if scores else null
-	head.add_child(UiTheme.label("Best %.0f" % best if best != null else "New here? Press T", 17,
-		UiTheme.TEXT_DIM if best != null else UiTheme.HIGHLIGHT))
+	_best = UiTheme.label("", 17)
+	head.add_child(_best)
+	_show_best()
+	_selector("Place", PLACES, _choices[4], func(i: int) -> void:
+		_choices[4] = i
+		_show_best())
 	_selector("Difficulty", DIFFICULTIES, _choices[0], func(i: int) -> void: _choices[0] = i)
 	_selector("Door control", DOORS, _choices[1], func(i: int) -> void: _choices[1] = i)
 	_selector("Forklift rule", RULES, _choices[2], func(i: int) -> void: _choices[2] = i)
@@ -245,9 +256,25 @@ func _main_page() -> void:
 	_centred("Up/Down choose  |  Left/Right change  |  Enter start", 14, UiTheme.TEXT_DIM)
 
 
+## The place's best score in the shift setup's head.
+func _show_best() -> void:
+	var table := _table()
+	var best: Variant = table.best() if table else null
+	_best.text = "Best %.0f" % best if best != null else "New here? Press T"
+	_best.add_theme_color_override("font_color", UiTheme.TEXT_DIM if best != null else UiTheme.HIGHLIGHT)
+
+
+## The high scores of the place in the shift setup: each has its own table.
+func _table() -> HighScores:
+	return harbour_scores if at_harbour() else scores
+
+
 func _scores_page() -> void:
-	_title("High scores", 44)
-	_body.add_child(ResultsScreen.score_table(scores, -1))
+	_title("High scores: %s" % PLACES[_choices[4]], 36)
+	_body.add_child(ResultsScreen.score_table(_table(), -1))
+	_selector("Place", PLACES, _choices[4], func(i: int) -> void:
+		_choices[4] = i
+		show_page.call_deferred("scores"))
 	_back_button()
 
 

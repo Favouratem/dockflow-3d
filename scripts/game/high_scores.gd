@@ -5,6 +5,7 @@ extends RefCounted
 ## user://highscores.json; a missing or broken file starts an empty table.
 
 const PATH := "user://highscores.json"
+const HARBOUR_PATH := "user://harbour_highscores.json"  ## the harbour has its own table
 const SIZE := 10
 
 var path := PATH

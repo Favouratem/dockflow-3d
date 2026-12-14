@@ -307,11 +307,15 @@ func lake(area: Rect2, road_z: float, road_half: float) -> void:
 		disc.position = round_at + Vector3(0, top - 0.05, 0)
 		root.add_child(disc)
 	_bridge(area, road_z, road_half)
-	# North of the road the lighthouse island and a yacht; south of it a yacht by the pier.
+	# The lake opens to the sea in the west.
+	var sea := Rect2(area.position.x - 700.0, area.position.y - 500.0, 700.0, area.size.y + 500.0)
+	_mesh_box(Vector3(sea.get_center().x, -0.15, sea.get_center().y), Vector3(sea.size.x, 0.1, sea.size.y), water)
+	_mesh_box(Vector3(sea.get_center().x, -0.21, sea.end.y + 2.0), Vector3(sea.size.x, 0.1, 4.0), sand)
+	# North of the road the lighthouse island, yachts and a pier; the harbour's quay lies south of it.
 	_lighthouse(Vector3(area.position.x + area.size.x * 0.45, 0, area.position.y + area.size.y * 0.3))
 	_yacht(Vector3(area.position.x + area.size.x * 0.8, 0, area.position.y + area.size.y * 0.25), deg_to_rad(40), 0.6)
-	_yacht(Vector3(area.position.x + area.size.x * 0.6, 0, area.position.y + area.size.y * 0.86), deg_to_rad(-25))
-	_pier(Vector3(area.end.x, 0, area.position.y + area.size.y * 0.94), minf(70.0, area.size.x * 0.25))
+	_yacht(Vector3(area.position.x + area.size.x * 0.6, 0, area.position.y + area.size.y * 0.47), deg_to_rad(-25), 0.8)
+	_pier(Vector3(area.end.x, 0, area.position.y + area.size.y * 0.36), minf(70.0, area.size.x * 0.25))
 
 
 func _bridge(area: Rect2, road_z: float, road_half: float) -> void:

@@ -88,6 +88,16 @@ var theft_every_s := 180  ## they carry off a staged pallet this often ...
 var theft_max_s := 1200  ## ... and drive off after this long, unless the police catch them
 var police_cost := 30
 var police_response_s := 150
+# The harbour level (HarbourSim): inbound doors stand for the berth, outbound ones for the van bays.
+var crane_lift_s := 110  ## one lift of 4 pallets from the ship to the quay
+var moor_s := 240  ## from a free berth to the first lift: the old ship leaves, the new one ties up
+var van_capacity := 10
+var van_gap_s := 120  ## from one van leaving its bay to the next one standing there
+var gust_mtbf_s := 9000  ## wind too strong for the crane, about this often (3 times as often in rain) ...
+var gust_min_s := 300  ## ... for this long
+var gust_max_s := 600
+var crane_upgrade_cost := 80
+var crane_upgrade_pct := 35
 # Market station.
 var speed_upgrade_cost := 60
 var speed_upgrade_pct := 20
@@ -143,6 +153,23 @@ static func game(difficulty: String, seed_value := 1, events := true, start := 6
 	return c
 
 
+## The harbour level on a difficulty: big ships instead of trucks, no fires, accidents or thieves.
+static func harbour(difficulty: String, seed_value := 1, events := true) -> ScenarioConfig:
+	var c := game("normal", seed_value, events)
+	c.inbound_doors = 1
+	c.staging_slots = HarbourLayout.new().staging_cells.size()
+	c.min_pallets_per_truck = 36
+	c.max_pallets_per_truck = 52
+	c.mean_interarrival_s = {"easy": 3100.0, "normal": 2400.0, "rush_hour": 1900.0}[difficulty]
+	c.forklifts = {"easy": 4, "normal": 4, "rush_hour": 3}[difficulty]
+	c.forced_weather = ""
+	c.departure_stagger_s = 900
+	c.emergencies = false
+	c.fire_mtbf_s = 1000000000
+	c.snow_chance_pct = 0
+	return c
+
+
 func copy() -> ScenarioConfig:
 	var c := ScenarioConfig.new()
 	for p in get_property_list():
@@ -162,7 +189,8 @@ func errors() -> PackedStringArray:
 			"rain_battery_drain_pct", "snow_door_failure_factor", "fire_mtbf_s", "fire_response_s",
 			"fire_extinguish_s", "fire_damage_s", "fire_burnout_s", "dark_unload_pct", "cold_limit_s",
 			"break_every_s", "break_s", "tired_speed_pct", "injury_mtbf_s", "ambulance_response_s", "treatment_s",
-			"theft_mtbf_s", "theft_every_s", "theft_max_s", "police_response_s"]:
+			"theft_mtbf_s", "theft_every_s", "theft_max_s", "police_response_s",
+			"crane_lift_s", "van_capacity", "gust_mtbf_s"]:
 		if get(name) <= 0:
 			out.append("%s must be positive, got %s" % [name, get(name)])
 	if max_pallets_per_truck < min_pallets_per_truck:

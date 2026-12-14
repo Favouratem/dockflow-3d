@@ -32,6 +32,7 @@ var staging_cells: Array[Vector2i] = []
 var forklift_homes: Array[Vector2i] = []
 var charger_cell: Vector2i  ## where forklifts charge
 var market_cell: Vector2i
+var origin := Vector3.ZERO  ## the grid's north-west corner in the world (the harbour's quay is elsewhere)
 var pillars: Array[Vector2i] = []  ## the roof's columns (not walkable)
 var walls: Array[Vector2i] = []  ## inner walls of a player's terminal (not walkable)
 
@@ -220,16 +221,17 @@ func is_walkable(cell: Vector2i) -> bool:
 
 ## Centre of a cell on the floor, in metres.
 func cell_to_world(cell: Vector2i, height_m: float = 0.0) -> Vector3:
-	return Vector3((cell.x + 0.5) * CELL_SIZE, height_m, (cell.y + 0.5) * CELL_SIZE)
+	return origin + Vector3((cell.x + 0.5) * CELL_SIZE, height_m, (cell.y + 0.5) * CELL_SIZE)
 
 
 ## The cell under a point on the floor.
 func world_to_cell(point: Vector3) -> Vector2i:
+	point -= origin
 	return Vector2i(floori(point.x / CELL_SIZE), floori(point.z / CELL_SIZE))
 
 
 func center() -> Vector3:
-	return Vector3(width * CELL_SIZE / 2.0, 0.0, height * CELL_SIZE / 2.0)
+	return origin + Vector3(width * CELL_SIZE / 2.0, 0.0, height * CELL_SIZE / 2.0)
 
 
 func _free_corner() -> Vector2i:

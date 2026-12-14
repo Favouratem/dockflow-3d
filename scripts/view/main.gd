@@ -17,6 +17,8 @@ extends Node3D
 ##   --nohud        hide the panels (town overviews)
 ##   --layout=C:/path/terminal.json   the hall of a saved terminal
 ##   --custom=name  play that custom shift
+##   --harbour      the harbour instead of the warehouse; --harbour-tutorial=2 its tutorial at a step;
+##                  --gust wind, --crane a broken crane
 ##   --editor       the terminal editor, with the --layout if given
 ##
 ## The hall and the town are built once, from one terminal. A shift on another terminal (a custom
@@ -24,14 +26,15 @@ extends Node3D
 ## it: see _on_terminal().
 
 const PLAY_ZOOM := 58.0
+const HARBOUR_ZOOM := 68.0
 const MENU_ZOOM := 75.0
 const MENU_SHIFT := Vector2(190.0, 110.0)  ## UI pixels right and up the hall moves on the menu
 
 @onready var camera_rig: IsoCameraRig = $CameraRig
-@onready var terminal: TerminalView = $Terminal
+@onready var hall: TerminalView = $Terminal
 @onready var surroundings: Surroundings = $Surroundings
 @onready var world: WorldMap = $World
-@onready var traffic: TruckTraffic = $Traffic
+@onready var traffic: TruckTraffic = $Traffic  ## HarbourTraffic at the harbour
 @onready var city_traffic: CityTraffic = $CityTraffic
 @onready var sim_view: SimView = $Sim
 
@@ -39,10 +42,14 @@ static var _next := {}  ## what to do after the scene is loaded again: {layout, 
 static var _started := false  ## the command line counts for the first load only
 
 var layout := TerminalLayout.new(4, 4, 24)
+var town_layout := layout  ## the hall the town is built round: at the harbour the standard one
+var terminal: TerminalView  ## the place played: the hall, or the quay
+var quay := QuayView.new()
 var layout_data := {}  ## the terminal the hall is built from, in its saved form; {} is the standard hall
 var editor := LayoutEditor.new()
 var settings := GameSettings.load_from()
 var scores := HighScores.load_from()
+var harbour_scores := HighScores.load_from(HighScores.HARBOUR_PATH)
 var sounds := Sounds.new()
 var hud := Hud.new()
 var menu := MenuScreen.new()
@@ -60,9 +67,21 @@ func _ready() -> void:
 	var next := _next
 	_next = {}
 	_use_terminal(next.get("layout", {}) if _started else _layout_argument())
-	world.build(layout)
-	surroundings.build(layout)
-	terminal.build(layout)
+	var at_quay := layout is HarbourLayout
+	world.build(town_layout)
+	surroundings.build(town_layout)
+	hall.build(town_layout)
+	quay.name = "Quay"
+	quay.scenery = not at_quay
+	if not at_quay:  # the lake lies further out beside a larger hall
+		quay.position = Vector3(world.lake_x - HarbourLayout.LAKE_CORNER.x, 0, world.lake_z - HarbourLayout.LAKE_CORNER.y)
+	add_child(quay)
+	quay.build(layout if at_quay else HarbourLayout.new())
+	terminal = quay if at_quay else hall
+	if at_quay:
+		traffic.queue_free()
+		traffic = HarbourTraffic.new()
+		add_child(traffic)
 	traffic.setup(layout, world)
 	city_traffic.setup(world)
 	add_child(sounds)
@@ -80,10 +99,11 @@ func _ready() -> void:
 	menu.edit_pressed.connect(_edit_terminal)
 	menu.settings = settings
 	menu.scores = scores
+	menu.harbour_scores = harbour_scores
 	menu.campaign = campaign
 	menu.campaign_pressed.connect(_play_day)
 	menu.replay_pressed.connect(_play_replay)
-	menu.start_pressed.connect(_start)
+	menu.start_pressed.connect(_start_chosen)
 	menu.tutorial_pressed.connect(_start_tutorial)
 	menu.quit_pressed.connect(func() -> void: get_tree().quit())
 	menu.settings_saved.connect(_apply_settings)
@@ -98,7 +118,7 @@ func _ready() -> void:
 	brigade.name = "FireBrigade"
 	brigade.sounds = sounds
 	add_child(brigade)
-	brigade.setup(layout, world)
+	brigade.setup(town_layout, world)
 	weather.name = "Weather"
 	weather.sounds = sounds
 	add_child(weather)
@@ -106,13 +126,15 @@ func _ready() -> void:
 	responders.name = "Responders"
 	responders.sounds = sounds
 	add_child(responders)
-	responders.setup(layout, world)
+	responders.setup(town_layout, world)
 	night.name = "NightLights"
 	add_child(night)
-	night.setup(layout, terminal, weather)
-	sim_view.brigade = brigade
+	night.setup(town_layout, terminal, weather)
+	night.add_lamps(HarbourLayout.lamps(quay.position))
+	if not at_quay:  # no fires, accidents or thieves at the harbour
+		sim_view.brigade = brigade
+		sim_view.responders = responders
 	sim_view.weather_view = weather
-	sim_view.responders = responders
 	sim_view.night = night
 	sim_view.camera_rig = camera_rig
 	sim_view.setup(layout, terminal, traffic, sounds, hud)
@@ -121,8 +143,10 @@ func _ready() -> void:
 	print("built in %d ms" % (Time.get_ticks_msec() - started))
 	camera_rig.sun = $Sun
 	# The fire station, hospital and police station must be clickable.
-	camera_rig.bounds = Surroundings.site_rect(layout).grow(10.0).merge(world.fire_station).merge(world.hospital).merge(world.police)
-	camera_rig.focus(layout.center())
+	camera_rig.bounds = Surroundings.site_rect(town_layout).grow(10.0).merge(world.fire_station).merge(world.hospital).merge(world.police)
+	if at_quay:
+		camera_rig.bounds = HarbourLayout.platform().grow_individual(90.0, 30.0, 10.0, 15.0)
+	camera_rig.focus(_middle())
 	if _started:
 		callv(next.get("action", "_to_menu"), next.get("args", []))
 		return
@@ -149,6 +173,10 @@ func _ready() -> void:
 			direct.weather = value
 		elif arg.begins_with("--tutorial="):
 			direct.tutorial_step = int(value) - 1
+		elif arg.begins_with("--harbour-tutorial="):
+			direct.harbour_tutorial = int(value) - 1
+		elif arg == "--harbour":
+			direct.layout = layout_data
 		elif arg == "--menu":
 			stay_on_menu = true
 		elif arg.begins_with("--page="):
@@ -178,6 +206,10 @@ func _ready() -> void:
 			var enter: String = sim_view.tutorial.step().get("enter", "")
 			if enter != "":
 				sim_view.tutorial.call(enter)
+	elif direct.has("harbour_tutorial"):
+		_play({"difficulty": "easy", "door": "greedy", "rule": "edd", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1, "layout": HarbourLayout.DATA})
+		for i in direct.harbour_tutorial:
+			sim_view.tutorial.index += 1
 	else:
 		var options := {"difficulty": "normal", "door": "greedy", "rule": "edd", "events": true}
 		options.merge(direct, true)
@@ -226,6 +258,11 @@ func _ready() -> void:
 			if arg.begins_with("--fleet="):
 				sim_view.fleet_focus = int(arg.trim_prefix("--fleet=")) - 1
 			sim_view.open_fleet()
+		elif arg == "--gust":
+			(sim as HarbourSim).start_gust(600)
+		elif arg == "--crane":
+			sim.credits = maxi(sim.credits, 200)
+			sim.jam_door(sim.inbound_doors[0], 900)
 		elif arg == "--nohud":
 			hud.modulate.a = 0.0
 	for arg in args:
@@ -253,7 +290,7 @@ func _to_menu() -> void:
 	menu.visible = true
 	menu.show_page("main")
 	_demo()
-	camera_rig.focus(layout.center())
+	camera_rig.focus(_middle())
 	camera_rig.set_zoom(MENU_ZOOM)
 	# The hall in the open space right of the menu's logo column, above the setup card.
 	camera_rig.camera.h_offset = -MENU_ZOOM * MENU_SHIFT.x / 720.0
@@ -262,9 +299,22 @@ func _to_menu() -> void:
 	sounds.music("music_menu")
 
 
+## What the view centres on: the hall, or the quay with the crane and the ship.
+func _middle() -> Vector3:
+	return layout.center() + (Vector3(0, 0, -4) if layout is HarbourLayout else Vector3.ZERO)
+
+
 ## The quiet shift that plays behind the menu; it also ends whatever was played before.
 func _demo() -> void:
 	sim_view.start({"difficulty": "normal", "door": "greedy", "rule": "edd", "events": false, "demo": true})
+
+
+## Start shift on the menu: in the place chosen there.
+func _start_chosen(options: Dictionary) -> void:
+	options = options.duplicate()
+	if menu.at_harbour():
+		options.layout = HarbourLayout.DATA
+	_start(options)
 
 
 func _start(options: Dictionary) -> void:
@@ -280,7 +330,7 @@ func _play(options: Dictionary) -> void:
 
 
 func _on_terminal(data: Dictionary, action: String, args := []) -> void:
-	if TerminalLayout.key(data) == TerminalLayout.key(layout_data):
+	if data.has("harbour") == layout_data.has("harbour") and TerminalLayout.key(data) == TerminalLayout.key(layout_data):
 		callv(action, args)
 		return
 	_next = {"layout": data, "action": action, "args": args}
@@ -302,9 +352,14 @@ func _on_terminal(data: Dictionary, action: String, args := []) -> void:
 
 
 func _use_terminal(data: Dictionary) -> void:
+	if data.has("harbour"):
+		layout = HarbourLayout.new()
+		layout_data = data
+		return
 	var custom := TerminalLayout.from_dict(data) if not data.is_empty() else null
 	if custom != null and custom.problems().is_empty():
 		layout = custom
+		town_layout = custom
 		layout_data = data
 	elif not data.is_empty():
 		push_warning("this terminal cannot be played; using the standard hall")
@@ -312,6 +367,8 @@ func _use_terminal(data: Dictionary) -> void:
 
 func _layout_argument() -> Dictionary:
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--harbour"):
+			return HarbourLayout.DATA
 		if arg.begins_with("--layout="):
 			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(arg.trim_prefix("--layout=")))
 			return data if data is Dictionary else {}
@@ -376,6 +433,10 @@ func _leave_shift() -> void:
 
 ## The 2D game's tutorial setup: Easy, manual doors, FIFO, random events (held back), seed 7, 1x.
 func _start_tutorial(_choices: Dictionary) -> void:
+	if menu.at_harbour():
+		_play({"difficulty": "easy", "door": "greedy", "rule": "edd", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1,
+			"layout": HarbourLayout.DATA})
+		return
 	_play({"difficulty": "easy", "door": "manual", "rule": "fifo", "events": true, "seed": Tutorial.SEED, "tutorial": true, "speed": 1})
 
 
@@ -385,8 +446,8 @@ func _play_here(options: Dictionary) -> void:
 	camera_rig.stop_orbit()
 	camera_rig.camera.h_offset = 0.0
 	camera_rig.camera.v_offset = 0.0
-	camera_rig.focus(layout.center())
-	camera_rig.set_zoom(PLAY_ZOOM)
+	camera_rig.focus(_middle())
+	camera_rig.set_zoom(HARBOUR_ZOOM if layout is HarbourLayout else PLAY_ZOOM)
 	sim_view.start(options)
 	sounds.music("music_shift")
 
@@ -437,6 +498,8 @@ func _on_shift_over(summary: Dictionary) -> void:
 	var table := scores
 	if summary.options.has("custom"):  # a custom shift has its own table
 		table = HighScores.load_from(Library.scores_path(summary.options.custom.name))
+	elif summary.options.get("layout", {}).has("harbour"):
+		table = harbour_scores
 	if summary.record:
 		rank = table.add({
 			"name": settings.player_name, "score": float(summary.results.score), "difficulty": summary.difficulty,

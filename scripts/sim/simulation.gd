@@ -970,33 +970,44 @@ func _move_forklifts() -> void:
 		if not forklift.advance():
 			continue
 		if forklift.state == Forklift.State.TO_PICKUP:
-			var pallet := forklift.target
-			staging.remove(pallet)
-			forklift.pick_up(pallet, path(forklift.position, drop_cell(pallet.route)), now, config.handling_time_s)
-			_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
+			_pick(forklift)
 		else:
-			if outbound_doors[forklift.carried.route].blocked:
-				if not forklift.waiting_at_door:
-					forklift.waiting_at_door = true
-					forklift.door_stops += 1
-				continue  # waits at the jammed or burning door, pallet on the forks
-			var pallet := forklift.drop()
-			if pallet.priority:
-				forklift.moved_priority += 1
-			elif pallet.cold:
-				forklift.moved_cold += 1
-			else:
-				forklift.moved_normal += 1
-			var truck := outbound_truck(pallet.route)
-			truck.load(pallet, now)
-			kpi.loaded += 1
-			if pallet.priority:
-				kpi.priority_loaded += 1
-				kpi.bonus += config.priority_bonus
-				_log("PRIORITY_LOADED", {"pallet_id": pallet.id})
-			credits += config.credits_per_pallet
-			credits_earned += config.credits_per_pallet
-			_log("LOADED", {"pallet_id": pallet.id, "truck_id": truck.id, "forklift_id": forklift.id})
+			_drop_off(forklift)
+
+
+## A forklift at its staged pallet takes it up, for its truck.
+func _pick(forklift: Forklift) -> void:
+	var pallet := forklift.target
+	staging.remove(pallet)
+	forklift.pick_up(pallet, path(forklift.position, drop_cell(pallet.route)), now, config.handling_time_s)
+	_log("PICKED", {"pallet_id": pallet.id, "forklift_id": forklift.id})
+
+
+## A forklift at its pallet's door loads the truck, or waits at a jammed or burning door with the
+## pallet on the forks.
+func _drop_off(forklift: Forklift) -> void:
+	if outbound_doors[forklift.carried.route].blocked:
+		if not forklift.waiting_at_door:
+			forklift.waiting_at_door = true
+			forklift.door_stops += 1
+		return
+	var pallet := forklift.drop()
+	if pallet.priority:
+		forklift.moved_priority += 1
+	elif pallet.cold:
+		forklift.moved_cold += 1
+	else:
+		forklift.moved_normal += 1
+	var truck := outbound_truck(pallet.route)
+	truck.load(pallet, now)
+	kpi.loaded += 1
+	if pallet.priority:
+		kpi.priority_loaded += 1
+		kpi.bonus += config.priority_bonus
+		_log("PRIORITY_LOADED", {"pallet_id": pallet.id})
+	credits += config.credits_per_pallet
+	credits_earned += config.credits_per_pallet
+	_log("LOADED", {"pallet_id": pallet.id, "truck_id": truck.id, "forklift_id": forklift.id})
 
 
 func _departures() -> void:

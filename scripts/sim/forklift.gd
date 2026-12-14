@@ -33,6 +33,7 @@ var moved_cold := 0
 var breaks_taken := 0
 var injuries := 0
 var door_stops := 0
+var stow_slot := -1  ## harbour: the staging slot it is taking a landed pallet to; -1 for a van
 var waiting_at_door := false  ## stuck now at its pallet's closed exit door
 ## 3D only: the cells entered during the last step, for drawing the drive between steps.
 var moved: Array[Vector2i] = []
@@ -93,6 +94,7 @@ func reset() -> void:
 	path = []
 	handling_left = 0
 	waiting_at_door = false
+	stow_slot = -1
 	state = State.IDLE
 
 

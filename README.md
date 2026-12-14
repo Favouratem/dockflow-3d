@@ -97,6 +97,17 @@ Settings and high scores are saved to `settings.json` and `scores.json` in Godot
 (`%APPDATA%/Godot/app_userdata/Dockflow3d`); each shift's events are written to `logs/events_game_*.csv` there,
 with the 2D game's columns.
 
+**Harbour**: choose Place: harbour in the shift setup. It is the quay in the lake, west of the warehouse.
+
+- Ships wait at anchor and moor one at a time. The crane lifts 4 pallets at a time onto its 8 landing squares and stops
+  while there is no room. Forklifts load the vans; when the landing squares get crowded they clear them into staging.
+- Each van bay serves one route. A van takes 10 pallets and leaves when it is full or at its deadline; the next one needs
+  2 minutes to pull in. A pallet still on the quay at its van's deadline is missed.
+- Strong wind stops the crane (3 times as often in rain), and it can break down: click it to repair it. The market sells
+  a faster crane. There are no fires, accidents or thieves here. Batteries, breaks, special cargo and stars are as in the
+  warehouse. The harbour has its own high scores and a short tutorial (T with the harbour chosen).
+- With door control on manual you choose the ship: click its card, then the crane.
+
 ## Folders
 
 | Folder | Contents |
@@ -123,6 +134,11 @@ with the 2D game's columns.
   built once per scene: for a shift on another terminal `main.gd` loads the scene again (about 0.4 s). Check runs:
   `--layout=file.json`, `--custom=name`, `--editor`.
 
+- Harbour: `scripts/sim/harbour_sim.gd` (the rules, a `Simulation`), `scripts/sim/harbour_layout.gd` (the quay's floor
+  plan and place), `scripts/view/quay_view.gd` (the quay and the crane), `scripts/view/harbour_traffic.gd` (ships and
+  vans), `scripts/game/harbour_tutorial.gd`. `scripts/view/harbour_models.gd` uses `assets/models/ships/ship.glb` and
+  `assets/models/vans/van.glb` (or `van_red`, `van_blue`, `van_gold`, `van_green`) when they exist, simple shapes until then. Check runs: `--harbour`,
+  `--harbour-tutorial=n`, `--gust`, `--crane`.
 - `scripts/sim/terminal_layout.gd`: the game uses `TerminalLayout.new(4, 4, 24)`, the 2D game's floor plan:
   15 x 16 cells of 2 m, four delivery doors on the north wall and four exit doors on the south, 24 staging slots,
   pillars, the charger and the market. Grid x is world X and grid y is world Z.

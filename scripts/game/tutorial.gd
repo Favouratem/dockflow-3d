@@ -79,6 +79,7 @@ static var STEPS: Array[Dictionary] = [
 		"text": "Finish the shift and aim for 3 stars. Watch the sky: rain drains batteries faster and snow jams doors more often. Once you have over 50 credits a door can catch fire: click the FIRE STATION to send the fire engine (40 cr). P pauses, R restarts the tutorial, Esc goes back to the menu. Good luck!"},
 ]
 
+var steps := STEPS  ## HarbourTutorial has its own
 var view: SimView
 var index := 0
 var start_speed := 1
@@ -88,7 +89,7 @@ var message := ""
 
 var active: bool:
 	get:
-		return index < STEPS.size()
+		return index < steps.size()
 
 
 func _init(sim_view: SimView) -> void:
@@ -107,7 +108,7 @@ func begin() -> void:
 
 
 func step() -> Dictionary:
-	return STEPS[index] if active else {}
+	return steps[index] if active else {}
 
 
 ## Does the clock run during this step? Always after the tutorial.
@@ -131,7 +132,7 @@ func check() -> void:
 
 
 func skip() -> void:
-	index = STEPS.size()
+	index = steps.size()
 	view.sim.random_events = true
 	view.say("Tutorial skipped: finish the shift!")
 
@@ -237,7 +238,7 @@ func _jam_one() -> void:
 
 func _cell_rect(cell: Vector2i, grow := 0.0) -> Rect2:
 	var s := TerminalLayout.CELL_SIZE
-	return Rect2(cell.x * s, cell.y * s, s, s).grow(grow)
+	return Rect2(cell.x * s + view.layout.origin.x, cell.y * s + view.layout.origin.z, s, s).grow(grow)
 
 
 func _in_doors() -> Array:

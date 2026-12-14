@@ -72,6 +72,21 @@ func setup(layout: TerminalLayout, terminal_view: TerminalView, weather: Weather
 	show_darkness(0.0)
 
 
+## Lamp posts of another yard, lit with the hall's (the harbour's quay).
+func add_lamps(places: Array[Vector3]) -> void:
+	for at in places:
+		_box(Vector3(0.25, 8.0, 0.25), at + Vector3(0, 4.0, 0), Models.material(Color8(70, 74, 80)))
+		_box(Vector3(1.2, 0.22, 1.2), at + Vector3(0, 8.0, 0), Materials.lamp_glow())
+		var light := OmniLight3D.new()
+		light.light_color = WARM
+		light.omni_range = 26.0
+		light.light_energy = 1.6
+		light.position = at + Vector3(0, 7.4, 0)
+		light.visible = false
+		add_child(light)
+		_yard_lamps.append(light)
+
+
 ## Each frame during a shift: the darkness at the simulated time, and whether the floodlights stand.
 func sync(sim: Simulation, frac: float) -> void:
 	var cfg := sim.config
