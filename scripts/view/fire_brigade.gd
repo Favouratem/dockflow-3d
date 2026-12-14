@@ -4,13 +4,15 @@ extends Node3D
 ## flames, smoke and a flickering light at the burning door, and the fire engine. The engine stands
 ## at the fire station until the player clicks the station; then it drives with flashing beacons
 ## along the streets and through the yard gate to the burning door, sprays water until the fire is
-## out, and drives back. Its position follows the simulation's clock, so it arrives exactly when
+## out, and drives back. Its two firefighters (EmergencyCrew) get out, pull the hose and spray. Its position follows the simulation's clock, so it arrives exactly when
 ## the simulation says it does (fire_response_s) at every game speed.
 ##
 ## The route assumes the town's layout (WorldMap): the station east of the site, between the north
 ## and south main roads, facing the east-west street half way down the site.
 
-const ENGINE_RED := Color8(200, 24, 28)
+const ENGINE_LENGTH := 8.8
+const DAMP_S := 3.0  ## real seconds the firefighters stay when the fire is out
+const REAL := 60.0  ## simulated seconds per real second at normal speed
 const PARK_GAP := 27.0  ## where the engine stops, from the door wall into the yard (past docked trailers)
 const HOME_SPEED := 1.0  ## fraction of the outward time the drive home takes
 
@@ -20,7 +22,11 @@ var sounds: Sounds  ## set before setup: the crackle, siren and hose (when gener
 var _crackle: AudioStreamPlayer3D
 var _siren: AudioStreamPlayer3D
 var _hose: AudioStreamPlayer3D
-var engine: Node3D
+var engine: WheeledModel
+var crew: EmergencyCrew
+var _hose_line: MeshInstance3D
+var _damping := 0.0  ## how long they still stay after the fire
+var _spots: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  ## the firefighters' places at the fire
 var _beacons: Array[OmniLight3D] = []
 var _beacon_meshes: Array[MeshInstance3D] = []
 var _fire: Node3D
@@ -41,6 +47,13 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	world = world_map
 	engine = _make_engine()
 	add_child(engine)
+	crew = EmergencyCrew.make(Worker.FIREFIGHTER)
+	add_child(crew)
+	_hose_line = MeshInstance3D.new()
+	_hose_line.mesh = BoxMesh.new()
+	(_hose_line.mesh as BoxMesh).size = Vector3(0.09, 0.09, 1.0)
+	_hose_line.material_override = Models.material(Color8(196, 170, 96))
+	add_child(_hose_line)
 	_make_fire()
 	if sounds:
 		_crackle = _attach(sounds.player_3d("fire", 20.0), _fire, Vector3(0, 2, 0))
@@ -62,6 +75,7 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 ## Back at the station, no fire (a new shift).
 func reset() -> void:
 	_progress = 0.0
+	_damping = 0.0
 	_route_door = ""
 	_fire.visible = false
 	_sound(_crackle, false)
@@ -116,16 +130,34 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 			dying = 1.0 - clampf((now - sim.brigade_arrives_s) / float(sim.config.fire_extinguish_s), 0.0, 0.85)
 		_flames.amount_ratio = dying
 		_glow.light_energy = (2.5 + sin(_time * 23.0) * 0.6 + sin(_time * 7.0) * 0.5) * dying
+	var pace := clampf(rate / REAL, 0.0, 6.0)
+	var water := false
+	if spraying:
+		_damping = DAMP_S
+		water = _fight(pace, delta)
+	elif not burning and _damping > 0.0 and _progress >= 1.0:
+		_damping -= delta * pace
+		water = _fight(pace, delta) and _damping > DAMP_S / 2.0  # the embers
+	elif burning:
+		if called or _progress > 0.0:
+			crew.ride()
+	elif not crew.aboard:
+		crew.come_back(engine, pace, delta)
 	elif _progress > 0.0 and not _route.is_empty():
 		# Home again, a little slower than the rush out.
 		_progress = maxf(0.0, _progress - delta * rate * HOME_SPEED / sim.config.fire_response_s)
-	_water.emitting = spraying
+	_water.emitting = water
+	engine.open = not crew.aboard
 	if _progress <= 0.0 or _route.is_empty():
 		_place_home()
 	else:
-		_place_on_route(_progress, burning)
-	if spraying:
-		var nozzle := engine.position + Vector3(0, 4.2, 0)
+		_place_on_route(_progress, burning or not crew.aboard or _damping > 0.0)
+	_hose_line.visible = false
+	if not crew.aboard and crew.people[0].pose == Worker.Pose.CARRY:
+		_pull_hose(crew.people[0].position + Vector3(0, 1.25, 0))
+	if water:
+		var ahead := (_fire.position - crew.people[0].position).normalized()
+		var nozzle := crew.people[0].position + Vector3(0, 1.35, 0) + Vector3(ahead.x, 0, ahead.z) * 0.6
 		_water.global_position = nozzle
 		var to_fire := _fire.position + Vector3(0, 2.0, 0) - nozzle
 		_water.look_at(nozzle + to_fire.normalized(), Vector3.UP)
@@ -133,12 +165,12 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		(_water.process_material as ParticleProcessMaterial).initial_velocity_max = sqrt(to_fire.length() * 9.8) * 1.15
 	_sound(_crackle, burning)
 	_sound(_siren, _progress > 0.0 and _progress < 1.0)
-	_sound(_hose, spraying)
+	_sound(_hose, water)
 	var flashing := _progress > 0.0 or called
 	for i in _beacons.size():
 		var on := flashing and int(_time * 6.0 + i) % 2 == 0
 		_beacons[i].visible = on
-		(_beacon_meshes[i].material_override as StandardMaterial3D).emission_energy_multiplier = 6.0 if on else 0.2
+		_beacon_meshes[i].visible = on
 
 
 func _attach(player: AudioStreamPlayer3D, parent: Node3D, at: Vector3) -> AudioStreamPlayer3D:
@@ -205,80 +237,65 @@ func _place_on_route(progress: float, outward: bool) -> void:
 func _place_home() -> void:
 	engine.position = world.fire_engine_home
 	engine.rotation.y = 0.0  # facing the street
+	crew.at_home(engine)
+
+
+## The firefighters run to their places between the engine and the fire, one with the nozzle and one behind on
+## the hose. True once the water can flow.
+func _fight(pace: float, delta: float) -> bool:
+	var ahead := _fire.position - engine.position
+	ahead = Vector3(ahead.x, 0, ahead.z).normalized()
+	var aside := Vector3(ahead.z, 0, -ahead.x)
+	_spots[0] = engine.position + ahead * 7.0 + aside * 2.6
+	_spots[1] = _spots[0] - ahead * 1.6 + aside * 0.3
+	var there := crew.go_to(engine, _spots, _fire.position, pace, delta)
+	for person in crew.people:
+		person.pose = Worker.Pose.CARRY
+	return there
 
 
 # ------------------------------------------------------------------ models
 
 
-## A fire engine of simple shapes: red body and cab, a ladder, wheels, the Fab emergency lights.
-func _make_engine() -> Node3D:
-	var root := Node3D.new()
+## The player's fire engine, with lenses and lights over its light bar that flash red and blue.
+func _make_engine() -> WheeledModel:
+	var root := WheeledModel.make("emergency/fire-engine", ENGINE_LENGTH)
 	root.name = "FireEngine"
-	var red := Models.material(ENGINE_RED)
-	var white := Models.material(Color8(240, 240, 236))
-	var dark := Models.material(Color8(34, 36, 40))
-	var steel := Models.material(Color8(190, 194, 200))
-	var glass := Models.material(Color8(60, 90, 120))
-	_box(root, Vector3(2.5, 2.4, 6.4), Vector3(0, 1.75, -1.2), red)  # the body
-	_box(root, Vector3(2.5, 2.2, 2.4), Vector3(0, 1.65, 3.2), red)  # the cab
-	_box(root, Vector3(2.45, 0.9, 0.1), Vector3(0, 2.2, 4.42), glass)  # windscreen
-	_box(root, Vector3(2.55, 0.25, 8.8), Vector3(0, 1.2, 0.0), white)  # stripe
-	for side: float in [-1.0, 1.0]:  # roller doors on the lockers
-		for z: float in [-3.4, -1.2]:
-			_box(root, Vector3(0.05, 1.5, 1.8), Vector3(side * 1.26, 2.0, z), steel)
-	# The ladder on the roof.
-	for x: float in [-0.5, 0.5]:
-		_box(root, Vector3(0.12, 0.12, 7.0), Vector3(x, 3.15, -0.9), steel)
-	var rung := -4.2
-	while rung < 2.6:
-		_box(root, Vector3(1.0, 0.08, 0.08), Vector3(0, 3.15, rung), steel)
-		rung += 0.5
-	_box(root, Vector3(0.6, 0.5, 0.6), Vector3(0, 3.1, -4.0), steel)  # its turntable
-	for z: float in [-3.2, -1.8, 3.0]:
-		for side: float in [-1.0, 1.0]:
-			var wheel := MeshInstance3D.new()
-			var cylinder := CylinderMesh.new()
-			cylinder.top_radius = 0.55
-			cylinder.bottom_radius = 0.55
-			cylinder.height = 0.4
-			wheel.mesh = cylinder
-			wheel.material_override = dark
-			wheel.rotation.z = PI / 2.0
-			wheel.position = Vector3(side * 1.2, 0.55, z)
-			root.add_child(wheel)
-	# Beacons on the cab roof: the Fab emergency light, with a light that flashes red and blue.
 	for i in 2:
-		var x := -0.7 + i * 1.4
+		var x := 0.44 - i * 0.88
 		var colour := Color8(255, 40, 30) if i == 0 else Color8(40, 90, 255)
-		var lamp_holder := Node3D.new()
-		var lamp := Models.scene(ChargingStation.EMERGENCY_LIGHT)
-		var size := Models.bounds(lamp).size
-		lamp.scale = Vector3.ONE * (0.45 / maxf(0.01, size.y))
-		lamp_holder.add_child(lamp)
-		var beacon := Models.pivot(lamp_holder)
-		beacon.position = Vector3(x, 2.75, 3.4)
-		root.add_child(beacon)
 		var lens := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(0.5, 0.18, 0.3)
+		box.size = Vector3(0.9, 0.2, 0.34)
 		lens.mesh = box
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = colour
 		mat.emission_enabled = true
 		mat.emission = colour
+		mat.emission_energy_multiplier = 6.0
 		lens.material_override = mat
-		lens.position = Vector3(x, 2.85, 3.0)
+		lens.position = Vector3(x, 3.11, 3.57)
+		lens.visible = false
 		root.add_child(lens)
 		_beacon_meshes.append(lens)
 		var light := OmniLight3D.new()
 		light.light_color = colour
 		light.light_energy = 3.0
 		light.omni_range = 9.0
-		light.position = Vector3(x, 3.2, 3.0)
+		light.position = Vector3(x, 3.6, 3.6)
 		light.visible = false
 		root.add_child(light)
 		_beacons.append(light)
 	return root
+
+
+## The hose from the engine's pump to the firefighter's hands.
+func _pull_hose(to: Vector3) -> void:
+	var from := engine.position + engine.basis * Vector3(1.5, 1.1, 0.2)
+	_hose_line.visible = from.distance_to(to) > 0.5
+	if _hose_line.visible:
+		_hose_line.look_at_from_position((from + to) / 2.0, to)
+		_hose_line.scale = Vector3(1, 1, from.distance_to(to))
 
 
 func _make_fire() -> void:
@@ -406,12 +423,3 @@ static func _curve(values: Array) -> CurveTexture:
 	texture.curve = curve
 	return texture
 
-
-func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = material
-	node.position = at
-	parent.add_child(node)

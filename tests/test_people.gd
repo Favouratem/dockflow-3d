@@ -3,7 +3,7 @@ extends "res://tests/suite.gd"
 
 
 func test_every_model_has_its_animations_and_bones() -> void:
-	for kind: String in [Worker.PICKER, Worker.APPRENTICE, Worker.SUPERVISOR]:
+	for kind: String in [Worker.PICKER, Worker.APPRENTICE, Worker.SUPERVISOR, Worker.POLICE, Worker.FIREFIGHTER]:
 		var worker := Worker.make(kind)
 		var player: AnimationPlayer = worker.find_children("*", "AnimationPlayer", true, false)[0]
 		for clip: String in ["Idle", "Walk", "Run"]:

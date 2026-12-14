@@ -30,14 +30,14 @@ func sync(_in_the_air: int) -> void:
 			continue
 		var trip: Dictionary = _trucks[key]
 		var node: Node3D = trip.node
-		for i in RailLayout.WAGONS + 1:
+		for i in RailModels.CARS:
 			var car: Node3D = node.get_node("Car%d" % i)
 			var x := node.position.x + car.position.z
 			var off := 0.0 if trip.mode == "leave" else passing_offset(x)
 			car.position.x = off  # the train's own +X is north
 			var slope := 0.0 if trip.mode == "leave" else (passing_offset(x + 1.0) - passing_offset(x - 1.0)) / 2.0
 			car.rotation.y = atan2(slope, 1.0)
-			if i == RailLayout.WAGONS:
+			if i >= RailLayout.WAGONS:
 				continue
 			var left := RailSim.wagon_cargo(train, i)
 			if train == sim.ship and (sim as RailSim).wagon_progress(i) > RailView.CARRY_FROM and not left.is_empty():

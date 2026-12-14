@@ -5,10 +5,13 @@ extends Node3D
 ## when the player clicks the building, it drives with flashing beacons along the streets and
 ## through the yard gate to the yard beside the hall, and home again once the job is done. Like the
 ## fire engine (FireBrigade) its place follows the simulation's clock, so it arrives exactly when
-## the simulation says. The thieves' van stands in the exit yard while a theft goes on.
+## the simulation says. Two officers (EmergencyCrew) come with the patrol car. The thieves' van stands in the exit yard while a theft goes on.
 
 const PARK_GAP := 27.0  ## where they stop, from the door wall into the yard (past docked trailers)
 const VAN_GAP := 30.0
+const CRUISER_LENGTH := 5.0
+const ARREST_S := 4.0  ## real seconds the officers spend at the caught thieves' van
+const REAL := 60.0  ## simulated seconds per real second at normal speed
 
 var layout: TerminalLayout
 var world: WorldMap
@@ -16,6 +19,9 @@ var sounds: Sounds
 var ambulance: Vehicle
 var police: Vehicle
 var van: Node3D
+var officers: EmergencyCrew
+var _arrest := 0.0  ## how long the officers still stay at the van
+var _coming := false  ## the police were on their way in the last frame
 var _hospital_label: Label3D
 var _police_label: Label3D
 var _time := 0.0
@@ -39,6 +45,8 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	world = world_map
 	ambulance = _vehicle(_make_ambulance(), world.ambulance_home, "ambulance_siren")
 	police = _vehicle(_make_police_car(), world.police_home, "police_siren")
+	officers = EmergencyCrew.make(Worker.POLICE)
+	add_child(officers)
 	van = _make_van()
 	van.visible = false
 	add_child(van)
@@ -55,6 +63,9 @@ func reset() -> void:
 		_flash(v, false)
 		_siren(v, false)
 	van.visible = false
+	_arrest = 0.0
+	_coming = false
+	officers.at_home(police.node)
 
 
 ## True when a click (ground point or near the label on screen) is on the hospital.
@@ -85,16 +96,46 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	# The police: to the thieves' van at the exit door.
 	var theft := sim.theft_door >= 0
 	var pol_called := theft and sim.police_called_s >= 0
-	van.visible = theft
+	if _coming and not theft and not sim.events.is_empty() and _caught(sim):
+		_arrest = ARREST_S
+	_coming = pol_called
+	var pace := clampf(rate / REAL, 0.0, 6.0)
+	if theft:
+		_arrest = 0.0
+	van.visible = theft or _arrest > 0.0
 	if theft:
 		var x := layout.cell_to_world(sim.outbound_doors[sim.theft_door].position).x
 		var wall_z := layout.height * TerminalLayout.CELL_SIZE
 		van.position = Vector3(x, 0, wall_z + VAN_GAP)
 		van.rotation.y = 0.0
 		_route_for(police, "theft:%d" % sim.theft_door, 1, x + 5.0, VAN_GAP + 7.0, false)
-	_trip(police, pol_called, (now - sim.police_called_s) / float(cfg.police_response_s), rate, delta, cfg.police_response_s)
+	if _arrest > 0.0:  # they stand at the van's doors with it
+		_arrest -= delta * pace
+		_trip(police, true, 1.0, rate, delta, cfg.police_response_s)
+		var spots: Array[Vector3] = [van.position + Vector3(2.2, 0, 1.8), van.position + Vector3(1.6, 0, -3.0)]
+		officers.go_to(police.node, spots, van.position, pace, delta)
+	elif pol_called:
+		officers.ride()
+		_trip(police, true, (now - sim.police_called_s) / float(cfg.police_response_s), rate, delta, cfg.police_response_s)
+	elif not officers.aboard:
+		officers.come_back(police.node, pace, delta)
+		_flash(police, true)
+	else:
+		_trip(police, false, 0.0, rate, delta, cfg.police_response_s)
+		if police.progress <= 0.0:
+			officers.at_home(police.node)
 	_police_label.modulate = Color8(130, 170, 255) if theft and not pol_called else Color8(225, 235, 255)
 	_police_label.text = "POLICE\nclick: call the police (%d cr)" % cfg.police_cost if theft and not pol_called else "POLICE"
+
+
+## Did the last theft end with an arrest?
+func _caught(sim: Simulation) -> bool:
+	for i in range(sim.events.size() - 1, -1, -1):
+		if sim.events[i].event == "THIEVES_CAUGHT":
+			return true
+		if sim.events[i].event in ["THIEVES_ESCAPED", "THEFT_STARTED"]:
+			return false
+	return false
 
 
 ## Drives a vehicle out while called (progress from the call time), and home when the job is over.
@@ -168,6 +209,8 @@ func _flash(v: Vehicle, on: bool) -> void:
 		var lit := on and int(_time * 6.0 + i) % 2 == 0
 		v.lights[i].visible = lit
 		v.lenses[i].emission_energy_multiplier = 6.0 if lit else 0.2
+		if v == police:  # its own light bar shows while these are off
+			(v.node.get_node("Lens%d" % i) as Node3D).visible = lit
 
 
 func _siren(v: Vehicle, on: bool) -> void:
@@ -224,19 +267,11 @@ func _make_ambulance() -> Node3D:
 	return root
 
 
+## The player's police cruiser, with lenses and lights over its light bar.
 func _make_police_car() -> Node3D:
-	var root := Node3D.new()
+	var root := WheeledModel.make("emergency/police-cruiser", CRUISER_LENGTH)
 	root.name = "PoliceCar"
-	var navy := Models.material(Color8(30, 46, 96))
-	var white := Models.material(Color8(244, 244, 240))
-	var glass := Models.material(Color8(50, 70, 96))
-	var dark := Models.material(Color8(34, 36, 40))
-	_box(root, Vector3(1.9, 0.8, 4.6), Vector3(0, 0.75, 0), white)  # the body
-	_box(root, Vector3(1.95, 0.35, 4.62), Vector3(0, 0.75, 0), navy)  # the band
-	_box(root, Vector3(1.7, 0.65, 2.3), Vector3(0, 1.45, -0.2), glass)  # the cabin
-	_box(root, Vector3(1.72, 0.06, 2.0), Vector3(0, 1.8, -0.2), white)
-	_wheels(root, dark, [-1.45, 1.45], 0.36, 0.9)
-	_beacons(root, [Color8(255, 40, 30), Color8(40, 90, 255)], 1.95, -0.2)
+	_beacons(root, [Color8(40, 90, 255), Color8(255, 40, 30)], 1.66, 0.2, 0.33)
 	return root
 
 
@@ -272,14 +307,14 @@ func _wheels(root: Node3D, material: Material, zs: Array, radius: float, x: floa
 			root.add_child(wheel)
 
 
-func _beacons(root: Node3D, colours: Array, height: float, z: float) -> void:
+func _beacons(root: Node3D, colours: Array, height: float, z: float, aside := 0.45) -> void:
 	for i in colours.size():
 		var colour: Color = colours[i]
-		var x := -0.45 + i * 0.9
+		var x := (i * 2 - 1) * aside
 		var lens := MeshInstance3D.new()
 		lens.name = "Lens%d" % i
 		var box := BoxMesh.new()
-		box.size = Vector3(0.55, 0.18, 0.3)
+		box.size = Vector3(0.66 if aside < 0.45 else 0.55, 0.18, 0.3)
 		lens.mesh = box
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = colour

@@ -154,8 +154,8 @@ with the 2D game's columns.
 - Protocols: `scripts/sim/protocol.gd` (the draw, the clue, the advice; off while `ScenarioConfig.protocol_seed` is 0) and
   `scripts/ui/manager_panel.gd` (the shift manager). Check run: `--protocol=n`.
 - Rail terminal: `scripts/sim/rail_sim.gd` (a `HarbourSim`), `scripts/sim/rail_layout.gd`, `scripts/view/rail_view.gd`,
-  `scripts/view/rail_traffic.gd`, `scripts/game/rail_tutorial.gd`. `scripts/view/rail_models.gd` uses
-  `assets/models/trains/locomotive.glb` and `wagon.glb` when they exist, simple shapes until then. Check runs: `--rail`,
+  `scripts/view/rail_traffic.gd`, `scripts/game/rail_tutorial.gd`. `scripts/view/rail_models.gd` builds the
+  train: a diesel shunter, four flatbed wagons and a goods van (`assets/models/trains`). Check runs: `--rail`,
   `--rail-tutorial=n`, `--crane` (a stuck wagon door).
 - Harbour: `scripts/sim/harbour_sim.gd` (the rules, a `Simulation`), `scripts/sim/harbour_layout.gd` (the quay's floor
   plan and place), `scripts/view/quay_view.gd` (the quay and the crane), `scripts/view/harbour_traffic.gd` (ships and
@@ -307,12 +307,21 @@ The harbour's vans are in `assets/models/vans`, in their own colours:
 | `kei-van.glb` | [Kei Van by Polyfork](https://polyfork.dev/asset/kei-van-211ed5), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `boxy-delivery-van.glb` | [Boxy Delivery Van by Polyfork](https://polyfork.dev/asset/boxy-delivery-van-a3ceae), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `../cranes/tower-crane-top.glb` (the harbour's crane) | [Tower Crane Top by Polyfork](https://polyfork.dev/asset/tower-crane-top-d8d9c9), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the mast under it is built in `quay_view.gd` |
+| `../trains/diesel-shunter.glb` | [Diesel Shunter by Polyfork](https://polyfork.dev/asset/diesel-shunter-67094b), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../trains/flatbed-wagon.glb` | [Flatbed Wagon by Polyfork](https://polyfork.dev/asset/flatbed-wagon-53187a), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../trains/covered-goods-van.glb` | [Covered Goods Van by Polyfork](https://polyfork.dev/asset/covered-goods-van-34fce3), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../emergency/fire-engine.glb` | [Fire Engine by Polyfork](https://polyfork.dev/asset/fire-engine-7d476b), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../emergency/police-cruiser.glb` | [Police Cruiser by Polyfork](https://polyfork.dev/asset/police-cruiser-a2d25e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../people/police-officer.glb` | [Police Officer by Polyfork](https://polyfork.dev/asset/police-officer-1cc379), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `crew-minivan.glb`, `delivery-van.glb` | supplied by the author; the files name no source or licence |
 
 The people are in `assets/models/people`, supplied by the player and in their own colours (the files carry no licence
 information): `shift-supervisor-base.glb` is the shift manager, `order-picker-base.glb` and
 `warehouse-apprentice-base.glb` are the forklift drivers, the wagon crews and the floor staff. `scripts/view/worker.gd`
 plays their Idle, Walk and Run animations and adds the poses (carry, read, talk, sit).
+The two police officers and the two firefighters (`firefighter.glb`, whose file names no author or licence and has no
+animations, so it borrows the officer's) belong to `scripts/view/emergency_crew.gd`; the train's, the fire engine's and
+the police car's wheels, doors and coupling rods move in `scripts/view/wheeled_model.gd`.
 
 ## Sound and music
 

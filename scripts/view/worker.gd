@@ -1,14 +1,16 @@
 class_name Worker
 extends Node3D
-## One of the player's three rigged people (assets/models/people). They face +Z and stand on their origin.
+## One of the player's rigged people (assets/models/people). They face +Z and stand on their origin.
 ## Move the node and it walks or runs by itself, turned the way it goes; the pose (Pose) sets what the arms and
 ## legs do on top of that: carry a load, read a tablet, talk, sit at a wheel.
 
 enum Pose { NONE, CARRY, READ, TALK, SIT, SIT_FLOOR }
 
-const PICKER := "order-picker"
-const APPRENTICE := "warehouse-apprentice"
-const SUPERVISOR := "shift-supervisor"
+const PICKER := "order-picker-base"
+const APPRENTICE := "warehouse-apprentice-base"
+const SUPERVISOR := "shift-supervisor-base"
+const POLICE := "police-officer"
+const FIREFIGHTER := "firefighter"
 const STRIDE := 1.5  ## metres a second the Walk animation shows
 const RUN_STRIDE := 3.6
 
@@ -29,11 +31,13 @@ static func make(kind: String, size := 1.0) -> Worker:
 
 
 func _setup(kind: String, size: float) -> void:
-	var model := Models.scene("res://assets/models/people/%s-base.glb" % kind)
+	var model := Models.scene("res://assets/models/people/%s.glb" % kind)
 	model.scale = Vector3.ONE * size
 	add_child(model)
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		(part.mesh.surface_get_material(0) as BaseMaterial3D).vertex_color_use_as_albedo = true  # its own colours
+	if kind == FIREFIGHTER:
+		_lend_animations(model)
 	_anim = model.find_children("*", "AnimationPlayer", true, false)[0]
 	for clip: String in ["Idle", "Walk", "Run"]:
 		_anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
@@ -42,6 +46,16 @@ func _setup(kind: String, size: float) -> void:
 	var limbs := Limbs.new()
 	limbs.worker = self
 	(model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D).add_child(limbs)
+
+
+## The firefighter's file has no animations: they move like the police officer, who has the same skeleton.
+static func _lend_animations(model: Node3D) -> void:
+	var lender := Models.scene("res://assets/models/people/%s.glb" % POLICE)
+	var player := AnimationPlayer.new()
+	player.name = "AnimationPlayer"
+	model.add_child(player)
+	player.add_animation_library("", (lender.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
+	lender.free()
 
 
 ## Gives them a tablet, shown while they read or talk.

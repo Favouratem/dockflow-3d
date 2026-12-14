@@ -64,10 +64,7 @@ func register_templates() -> void:
 		inst.register(tree, Models.city(tree))
 	for car in CARS:
 		inst.register(car, _lengthwise(Models.city(car)))
-	var police := _lengthwise(Models.city("Cars/Car_04"))
-	for mesh: MeshInstance3D in police.find_children("*", "MeshInstance3D", true, false):
-		mesh.material_override = Models.material(Color8(30, 46, 90))
-	inst.register("police_car", police)
+	inst.register("police_car", WheeledModel.make("emergency/police-cruiser", Responders.CRUISER_LENGTH))
 	for prop in ["Light", "BusStop", "ParkBenchLong", "ParkBenchShort", "TrashCanLarge", "FireHydrant", "PostBox", "Dumpster"]:
 		inst.register(prop, Models.prop(prop))
 	inst.register("fountain", Models.fountain(1.0))
@@ -182,7 +179,7 @@ func _police(lot: Rect2) -> void:
 	_sign("POLICE", at + Vector3(0, 10.5, size.z / 2.0 + 0.4), 0.0, 20.0, Color8(20, 32, 70), 2.6)
 	for i in 4:
 		var car := at + Vector3(-size.x * 0.4 + i * 5.0, 0, size.z / 2.0 + 10.0)
-		inst.add("police_car", Transform3D(Basis(Vector3.UP, PI / 2.0), car))
+		inst.add("police_car", Transform3D(Basis.IDENTITY, car))
 	police = lot
 	police_home = at + Vector3(-size.x * 0.4 + 4 * 5.0, 0, size.z / 2.0 + 10.0)  # Responders' patrol car
 	_trees_round(lot, 8)
@@ -430,12 +427,6 @@ func _ambulance(at: Vector3) -> void:
 	inst.add_box("white", at, Vector3(2.3, 2.6, 5.6))
 	inst.add_box("red", at + Vector3(0, 1.2, 0), Vector3(2.35, 0.3, 5.65))
 	inst.add_box("glass_dark", at + Vector3(0, 1.8, 2.4), Vector3(2.2, 0.7, 0.9))
-
-
-func _fire_truck(at: Vector3) -> void:
-	inst.add_box("red", at, Vector3(2.6, 3.0, 9.0))
-	inst.add_box("white", at + Vector3(0, 3.0, -0.5), Vector3(0.5, 0.4, 7.0))
-	inst.add_box("glass_dark", at + Vector3(0, 1.9, 4.0), Vector3(2.5, 0.8, 1.1))
 
 
 func _base(lot: Rect2, key: String) -> void:
