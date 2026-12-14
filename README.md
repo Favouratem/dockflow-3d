@@ -136,8 +136,8 @@ with the 2D game's columns.
 
 - Harbour: `scripts/sim/harbour_sim.gd` (the rules, a `Simulation`), `scripts/sim/harbour_layout.gd` (the quay's floor
   plan and place), `scripts/view/quay_view.gd` (the quay and the crane), `scripts/view/harbour_traffic.gd` (ships and
-  vans), `scripts/game/harbour_tutorial.gd`. `scripts/view/harbour_models.gd` paints the four vans in their routes'
-  colours (table `VANS`) and uses `assets/models/ships/ship.glb` when it exists, a simple shape until then. Check runs: `--harbour`,
+  vans), `scripts/game/harbour_tutorial.gd`. `scripts/view/harbour_models.gd` holds the four vans, one per route
+  (table `VANS`), and uses `assets/models/ships/ship.glb` when it exists, a simple shape until then. Check runs: `--harbour`,
   `--harbour-tutorial=n`, `--gust`, `--crane`.
 - `scripts/sim/terminal_layout.gd`: the game uses `TerminalLayout.new(4, 4, 24)`, the 2D game's floor plan:
   15 x 16 cells of 2 m, four delivery doors on the north wall and four exit doors on the south, 24 staging slots,
@@ -277,7 +277,7 @@ godot --headless --path . --script res://tools/dump_models.gd -- res://assets/fa
 
 Run `git lfs install` once on each machine before cloning.
 
-The harbour's vans are in `assets/models/vans`, repainted in the route colours:
+The harbour's vans are in `assets/models/vans`, in their own colours:
 
 | Model | Source and licence |
 |---|---|

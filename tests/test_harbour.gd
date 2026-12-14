@@ -157,12 +157,9 @@ func test_every_route_has_its_van() -> void:
 		var box := Models.bounds(van)
 		check(absf(box.size.z - HarbourModels.VANS[colour].length) < 0.05 and absf(box.position.z) < 0.05 and absf(box.position.y) < 0.05, "%s %s" % [colour, box])
 		check(van.wheels.size() == 4 and not van.wheels.has(null) and van.doors.all(func(d: Array) -> bool: return d[0] != null), colour)
-		var paint: Color = (TerminalView.ROUTES[route].colour as Color).srgb_to_linear()
-		var painted := 0
 		for part: MeshInstance3D in van.find_children("*", "MeshInstance3D", true, false):
-			for c: Color in part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
-				painted += int(absf(c.r - paint.r) + absf(c.g - paint.g) + absf(c.b - paint.b) < 0.02)
-		check(painted > 500, "%s painted %d" % [colour, painted])
+			var material := part.get_active_material(0) as BaseMaterial3D
+			check(material.vertex_color_use_as_albedo, "%s %s shows the model's own colours" % [colour, part.name])
 		van.free()
 
 

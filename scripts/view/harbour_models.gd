@@ -11,15 +11,15 @@ const CARGO_GRID := Vector3i(7, 2, 4)  ## pallets along the ship, high, and acro
 const CARGO_STEP := Vector3(2.2, 1.35, 1.9)
 const FILE_TYPES := ["glb", "gltf", "fbx"]
 ## Truck colour (TerminalView.ROUTES) -> its van: the file, the length in the game (a little over life size,
-## as the forklifts), the model's own paint colours, and its rear doors with the angle they open to.
+## as the forklifts), and its rear doors with the angle they open to.
 const VANS := {
-	"Red": {"file": "crew-minivan", "length": 6.2, "paint": ["242123"], "doors": {"door-rl": -110.0, "door-rr": 110.0}},
-	"Blue": {"file": "delivery-van", "length": 6.6, "paint": ["cdcbc5"], "doors": {"door-rear-l": -110.0, "door-rear-r": 110.0}},
-	"Gold": {"file": "kei-van", "length": 5.0, "paint": ["e8ebed"]},
-	"Green": {"file": "boxy-delivery-van", "length": 7.2, "paint": ["ffffff", "e6edf3"]},
+	"Red": {"file": "crew-minivan", "length": 6.2, "doors": {"door-rl": -110.0, "door-rr": 110.0}},
+	"Blue": {"file": "delivery-van", "length": 6.6, "doors": {"door-rear-l": -110.0, "door-rear-r": 110.0}},
+	"Gold": {"file": "kei-van", "length": 5.0},
+	"Green": {"file": "boxy-delivery-van", "length": 7.2},
 }
 
-static var _vans := {}  ## colour -> its painted model, copied for every van
+static var _vans := {}  ## colour -> its model, copied for every van
 
 
 ## A van whose rear doors open and wheels turn (HarbourTraffic).
@@ -105,11 +105,11 @@ static func cargo() -> MultiMeshInstance3D:
 	return node
 
 
-## A van with its rear at the origin and its cab towards +Z, as Models.truck: the model of its route, its
-## body painted in the route's colour. colour: Red, Blue, Gold or Green.
+## A van with its rear at the origin and its cab towards +Z, as Models.truck: the model of its route,
+## in its own colours. colour: Red, Blue, Gold or Green.
 static func van(colour: String) -> Van:
 	if not _vans.has(colour):
-		_vans[colour] = _painted(colour)
+		_vans[colour] = _load_van(colour)
 	var spec: Dictionary = VANS[colour]
 	var model: Node3D = _vans[colour].duplicate()
 	var box: AABB = Models.bounds(model)
@@ -126,31 +126,12 @@ static func van(colour: String) -> Van:
 	return root
 
 
-## The van's model with its paint (the vertex colours listed in VANS) in the route's colour; everything
-## else on it, the windows, lights, tyres and trim, keeps the model's own colours.
-static func _painted(colour: String) -> Node3D:
-	var paint := Color.WHITE
-	for route: Dictionary in TerminalView.ROUTES:
-		if route.truck == colour:
-			paint = (route.colour as Color).srgb_to_linear()
-			break
-	var old: Array = VANS[colour].paint
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.55
+## The van's model in its own colours, which are stored in its vertices.
+static func _load_van(colour: String) -> Node3D:
 	var model := Models.scene("res://assets/models/vans/%s.glb" % VANS[colour].file)
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		var mesh := ArrayMesh.new()
 		for i in part.mesh.get_surface_count():
-			var arrays: Array = part.mesh.surface_get_arrays(i)
-			var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-			for c in colours.size():
-				if colours[c].to_html(false) in old:
-					colours[c] = paint
-			arrays[Mesh.ARRAY_COLOR] = colours
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		part.mesh = mesh
-		part.material_override = material
+			(part.mesh.surface_get_material(i) as BaseMaterial3D).vertex_color_use_as_albedo = true
 	return model
 
 
