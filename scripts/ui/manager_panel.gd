@@ -2,29 +2,33 @@ class_name ManagerPanel
 extends Control
 ## The shift manager: half way through the shift they walk in with a tablet, study the shift's numbers
 ## and suggest a forklift protocol (Protocol.advice), which is right Protocol.ADVICE_PCT % of the time.
-## Drawn in code and animated in real time: blinking, reading, tapping the tablet, then talking.
+## They are the player's shift supervisor model (Worker), filmed on a stage of their own.
 ## Use it (Y) switches the forklifts to it; No thanks (N) sends the manager away.
 
 signal answered(use_it: bool)
 
 const SIZE := Vector2(540, 214)
-const WALK_S := 0.9
+const STAGE := Vector2(184, 196)  ## the supervisor's part of the card
+const WALK_S := 1.1
+const OFF_STAGE := -1.35  ## metres left of the middle
 const STUDY_S := 4.5
 const LETTERS_PER_S := 45.0
 const STAY_S := 45.0  ## then they leave by themselves
 
 var _t := -1.0  ## seconds since they came in; -1 while away
 var _leaving := 0.0
-var _woman := false
 var _text := ""
 var _bars: Array[float] = []
 var _buttons: HBoxContainer
+var _stage: SubViewport
+var _person: Worker
 
 
 func _ready() -> void:
 	size = SIZE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	_make_stage()
 	_buttons = HBoxContainer.new()
 	_buttons.add_theme_constant_override("separation", 10)
 	_buttons.position = Vector2(206, 160)
@@ -36,7 +40,6 @@ func _ready() -> void:
 ## Comes in with a suggestion. can_answer: false in a replay, where the player only watches.
 func present(sim: Simulation, can_answer := true) -> void:
 	var rule := sim.protocol.advice
-	_woman = sim.config.protocol_seed % 2 == 0
 	_text = "%d pallets on time, %d missed, %d on the floor... I would go with \"%s\" (%s)." % [
 		sim.kpi.loaded, sim.kpi.missed, sim.staging.size(), rule, DispatchRules.TITLES[rule]]
 	_bars.clear()
@@ -46,6 +49,8 @@ func present(sim: Simulation, can_answer := true) -> void:
 	_leaving = 0.0
 	_buttons.set_meta("wanted", can_answer)
 	_buttons.visible = false
+	_person.position.x = OFF_STAGE
+	_stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	visible = true
 
 
@@ -68,6 +73,7 @@ func leave() -> void:
 func dismiss() -> void:
 	visible = false
 	_t = -1.0
+	_stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
 func _process(delta: float) -> void:
@@ -83,6 +89,14 @@ func _process(delta: float) -> void:
 		leave()
 	elif _talking_s() > _text.length() / LETTERS_PER_S:
 		_buttons.visible = _buttons.get_meta("wanted", true)
+	var walk := 1.0 - clampf(_leaving / WALK_S, 0.0, 1.0) if _leaving > 0.0 else clampf(_t / WALK_S, 0.0, 1.0)
+	_person.position.x = OFF_STAGE * (1.0 - walk)
+	if walk < 1.0:
+		_person.pose = Worker.Pose.NONE
+	elif _talking_s() <= 0.0:
+		_person.pose = Worker.Pose.READ
+	else:
+		_person.pose = Worker.Pose.TALK if _talking_s() < _text.length() / LETTERS_PER_S else Worker.Pose.READ
 	queue_redraw()
 
 
@@ -97,10 +111,7 @@ func _draw() -> void:
 		walk = 1.0 - clampf(_leaving / WALK_S, 0.0, 1.0)
 	var talking := _talking_s() > 0.0 and _talking_s() < _text.length() / LETTERS_PER_S
 	var studying := _t > WALK_S and _talking_s() <= 0.0
-	# The card they stand on, and the figure walking in from the left with a bob.
 	draw_style_box(_card(UiTheme.PANEL, UiTheme.ACCENT), Rect2(Vector2(0, 14) + Vector2(-30.0 * (1.0 - walk), 0), SIZE - Vector2(0, 14)))
-	var bob := absf(sin(_t * 9.0)) * 5.0 if walk < 1.0 else sin(_t * 2.2) * 1.2
-	_figure(Vector2(98.0 - 150.0 * (1.0 - smoothstep(0.0, 1.0, walk)), 206.0 - bob), studying, talking)
 	if walk < 1.0:
 		return
 	# What they say: thinking dots, then the words one by one.
@@ -131,60 +142,42 @@ func _card(fill: Color, border: Color) -> StyleBoxFlat:
 	return box
 
 
-## The manager from the hips up; `at` is the middle of the lower edge.
-func _figure(at: Vector2, studying: bool, talking: bool) -> void:
-	var skin := Color8(232, 184, 148) if _woman else Color8(150, 104, 74)
-	var hair := Color8(96, 52, 30) if _woman else Color8(34, 28, 26)
-	var shirt := Color8(60, 92, 140)
-	var vest := Color8(255, 130, 30)
-	var tape := Color8(236, 240, 190)
-	var head := at + Vector2(sin(_t * 1.3) * 2.0 + (4.0 if studying else 0.0), -122.0 + (4.0 if studying else 0.0))
-	if _woman:  # long hair behind the shoulders
-		draw_circle(head + Vector2(0, 8), 31.0, hair)
-		draw_rect(Rect2(head + Vector2(-31, 6), Vector2(62, 34)), hair)
-	# Body: shirt, vest with reflective tape.
-	draw_colored_polygon([at + Vector2(-46, 0), at + Vector2(-50, -62), at + Vector2(-34, -82), at + Vector2(34, -82), at + Vector2(50, -62), at + Vector2(46, 0)], shirt)
-	draw_colored_polygon([at + Vector2(-36, 0), at + Vector2(-38, -78), at + Vector2(-14, -82), at + Vector2(0, -56), at + Vector2(14, -82), at + Vector2(38, -78), at + Vector2(36, 0)], vest)
-	draw_rect(Rect2(at + Vector2(-37, -34), Vector2(74, 8)), tape)
-	for x: float in [-28.0, 20.0]:
-		draw_rect(Rect2(at + Vector2(x, -79), Vector2(8, 79)), tape)
-	draw_rect(Rect2(head + Vector2(-9, 20), Vector2(18, 22)), skin.darkened(0.12))
-	# Head, ears, hard hat.
-	draw_circle(head + Vector2(-27, 4), 6.0, skin)
-	draw_circle(head + Vector2(27, 4), 6.0, skin)
-	draw_circle(head, 27.0, skin)
-	draw_circle(head + Vector2(0, 5), 25.0, skin)
-	draw_arc(head + Vector2(0, -8), 14.0, PI, TAU, 24, UiTheme.ACCENT, 30.0)
-	draw_rect(Rect2(head + Vector2(-36, -11), Vector2(72, 6)), UiTheme.ACCENT.darkened(0.12))
-	# Eyes: they follow the numbers while studying, and blink.
-	var look := Vector2(-3.0 + 5.0 * absf(sin(_t * 1.8)), 3.5) if studying else Vector2(1.5, 0.0)
-	var blink := fmod(_t, 2.9) > 2.76
-	for x: float in [-10.0, 10.0]:
-		var eye := head + Vector2(x, 3)
-		if blink:
-			draw_line(eye - Vector2(5, 0), eye + Vector2(5, 0), UiTheme.TEXT_DARK, 2.0)
-			continue
-		draw_circle(eye, 5.4, Color.WHITE)
-		draw_circle(eye + look * 0.6, 2.7, UiTheme.TEXT_DARK)
-		var raise := 2.0 if talking and fmod(_t, 1.6) < 0.5 else 0.0
-		draw_line(eye + Vector2(-6, -9 - raise), eye + Vector2(6, -9 - raise - (x * 0.1 if studying else 0.0)), hair, 2.5)
-	draw_line(head + Vector2(1, 6), head + Vector2(3, 12), skin.darkened(0.25), 2.0)
-	if not _woman:
-		draw_line(head + Vector2(-9, 15), head + Vector2(9, 15), hair, 4.0)
-	var open := absf(sin(_t * 13.0)) * 5.0 if talking else 0.0
-	if open > 1.0:
-		draw_rect(Rect2(head + Vector2(-5, 18), Vector2(10, open)), Color8(110, 30, 34))
-	else:
-		draw_arc(head + Vector2(0, 14), 7.0, 0.35, PI - 0.35, 10, Color8(150, 60, 54), 2.2)
-	# The tablet in one hand, the other tapping it (or waving along while they talk).
-	var pad := at + Vector2(-8, -50 if studying else -36)
-	draw_line(at + Vector2(-44, -58), pad + Vector2(-26, 22), shirt.darkened(0.15), 15.0)
-	draw_style_box(UiTheme.panel_style(Color8(30, 34, 42), 1.0, 5), Rect2(pad - Vector2(30, 0), Vector2(60, 42)))
-	draw_rect(Rect2(pad - Vector2(26, -4), Vector2(52, 34)), Color8(190, 224, 246))
-	for i in _bars.size():
-		var h := 26.0 * _bars[i]
-		draw_rect(Rect2(pad.x - 23 + i * 8, pad.y + 35 - h, 6, h), Color8(40, 110, 190))
-	draw_circle(pad + Vector2(-28, 26), 7.0, skin)
-	var hand := pad + Vector2(12 + 8 * sin(_t * 2.6), 20 + 6 * absf(sin(_t * 7.0))) if studying else at + Vector2(62, -70 + 9 * sin(_t * 5.0)) if talking else at + Vector2(42, -22)
-	draw_line(at + Vector2(44, -60), hand + Vector2(4, 4), shirt.darkened(0.08), 15.0)
-	draw_circle(hand, 8.0, skin)
+# ------------------------------------------------------------------ the supervisor
+
+
+## A little stage of its own: the supervisor's model, two lights and a camera that frames them from the knees up.
+func _make_stage() -> void:
+	_stage = SubViewport.new()
+	_stage.own_world_3d = true
+	_stage.transparent_bg = true
+	_stage.msaa_3d = Viewport.MSAA_4X
+	_stage.size = Vector2i(STAGE * 2.0)
+	_stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_stage)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.3
+	_stage.add_child(camera)
+	camera.look_at_from_position(Vector3(0.0, 1.5, 4.0), Vector3(0, 1.2, 0))
+	for light: Array in [[Vector3(-35, 35, 0), 1.0], [Vector3(-15, -60, 0), 0.35]]:
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = light[0]
+		sun.light_energy = light[1]
+		_stage.add_child(sun)
+	var around := WorldEnvironment.new()
+	around.environment = Environment.new()
+	around.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	around.environment.ambient_light_color = Color8(220, 228, 240)
+	around.environment.ambient_light_energy = 0.55
+	_stage.add_child(around)
+	_person = Worker.make(Worker.SUPERVISOR)
+	_person.give_tablet()
+	_person.rest_yaw = 0.25  # a little towards what they say
+	_stage.add_child(_person)
+	var picture := TextureRect.new()
+	picture.texture = _stage.get_texture()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.size = STAGE
+	picture.position = Vector2(4, SIZE.y - STAGE.y - 2)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(picture)

@@ -70,6 +70,7 @@ func sync(harbour: HarbourSim, _delta: float) -> int:
 				crew.load.material_override = _colour(cargo[0].route)
 				at = _on_plate(foot, top, minf(1.0 - down + 0.28, 1.0))
 		crew.worker.position = at
+		crew.worker.pose = Worker.Pose.CARRY if crew.load.visible else Worker.Pose.NONE
 	return 0
 
 
@@ -173,23 +174,16 @@ func _make_station_house() -> void:
 			_inst.add("pallet", Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.6), Vector3(at.x - 1.5 + (n % 2) * 2.4, k * 0.1, at.z + 9.0 + n * 1.6)))
 
 
-## One worker in a hard hat with the pallet they bring down, the plate they use and the stuck door's alarm.
+## One worker with the pallet they bring down, the plate they use and the stuck door's alarm.
 func _make_crew(wagon: int) -> void:
 	var at := RailLayout.wagon_at(wagon)
 	var edge := RailLayout.TRACK_Z + 1.4
 	var plate := _part(self, Vector3(at.x, RailModels.FLOOR / 2.0, edge + PLATE / 2.0), Vector3(1.7, 0.08, sqrt(PLATE * PLATE + RailModels.FLOOR * RailModels.FLOOR)), Models.material(Models.STEEL))
 	plate.rotation.x = atan2(RailModels.FLOOR, PLATE)
-	var worker := Node3D.new()
+	var worker := Worker.make(Worker.PICKER if wagon % 2 == 0 else Worker.APPRENTICE, 1.08)
 	worker.position = Vector3(at.x, 0, layout.origin.z + 1.0)
 	add_child(worker)
-	var vest := Models.material(Color8(255, 130, 30))
-	_part(worker, Vector3(0, 0.42, 0), Vector3(0.36, 0.84, 0.28), Models.material(Color8(44, 62, 96)))
-	_part(worker, Vector3(0, 1.12, 0), Vector3(0.52, 0.62, 0.34), vest)
-	_part(worker, Vector3(0, 1.57, 0), Vector3(0.28, 0.28, 0.28), Models.material(Color8(206, 156, 120)))
-	_part(worker, Vector3(0, 1.75, 0), Vector3(0.38, 0.14, 0.38), Models.material(Models.SAFETY_YELLOW))
-	for x: float in [-0.32, 0.32]:
-		_part(worker, Vector3(x, 1.15, 0.2), Vector3(0.13, 0.14, 0.5), vest)
-	var load := _part(self, worker.position, Vector3(1.2, 1.1, 1.2), vest)
+	var load := _part(self, worker.position, Vector3(1.2, 1.1, 1.2), Models.material(Models.CARDBOARD))
 	load.visible = false
 	var alarm := _part(self, at + Vector3(0, RailModels.FLOOR + 2.4, 0), Vector3(0.8, 0.8, 0.8), Models.material(Color8(240, 40, 30)))
 	alarm.visible = false

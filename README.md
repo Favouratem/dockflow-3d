@@ -152,7 +152,7 @@ with the 2D game's columns.
   `--layout=file.json`, `--custom=name`, `--editor`.
 
 - Protocols: `scripts/sim/protocol.gd` (the draw, the clue, the advice; off while `ScenarioConfig.protocol_seed` is 0) and
-  `scripts/ui/manager_panel.gd` (the drawn shift manager). Check run: `--protocol=n`.
+  `scripts/ui/manager_panel.gd` (the shift manager). Check run: `--protocol=n`.
 - Rail terminal: `scripts/sim/rail_sim.gd` (a `HarbourSim`), `scripts/sim/rail_layout.gd`, `scripts/view/rail_view.gd`,
   `scripts/view/rail_traffic.gd`, `scripts/game/rail_tutorial.gd`. `scripts/view/rail_models.gd` uses
   `assets/models/trains/locomotive.glb` and `wagon.glb` when they exist, simple shapes until then. Check runs: `--rail`,
@@ -308,6 +308,11 @@ The harbour's vans are in `assets/models/vans`, in their own colours:
 | `boxy-delivery-van.glb` | [Boxy Delivery Van by Polyfork](https://polyfork.dev/asset/boxy-delivery-van-a3ceae), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `../cranes/tower-crane-top.glb` (the harbour's crane) | [Tower Crane Top by Polyfork](https://polyfork.dev/asset/tower-crane-top-d8d9c9), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the mast under it is built in `quay_view.gd` |
 | `crew-minivan.glb`, `delivery-van.glb` | supplied by the author; the files name no source or licence |
+
+The people are in `assets/models/people`, supplied by the player and in their own colours (the files carry no licence
+information): `shift-supervisor-base.glb` is the shift manager, `order-picker-base.glb` and
+`warehouse-apprentice-base.glb` are the forklift drivers, the wagon crews and the floor staff. `scripts/view/worker.gd`
+plays their Idle, Walk and Run animations and adds the poses (carry, read, talk, sit).
 
 ## Sound and music
 

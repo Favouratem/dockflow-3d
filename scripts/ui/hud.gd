@@ -120,7 +120,7 @@ func _build_top() -> void:
 	_clock = UiTheme.label("06:00  /  14:00", 20)
 	row.add_child(_clock)
 	_clock_bar = ProgressBar.new()
-	_clock_bar.custom_minimum_size = Vector2(220, 14)
+	_clock_bar.custom_minimum_size = Vector2(140, 14)
 	_clock_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_clock_bar.show_percentage = false
 	var fill := UiTheme.panel_style(UiTheme.ACCENT, 1.0, 4)

@@ -31,6 +31,9 @@ const MARKET := Color8(150, 90, 200)  ## the 2D game's purple MARKET tile
 const WALL_HEIGHT := 6.0
 const INNER_WALL := 1.7
 const DOOR_WIDTH := 4.2
+const DRIVER_SIZE := 0.84  ## the forklift's cab is low
+const SEAT := Vector3(0, -0.12, -0.35)  ## a seated driver in the forklift
+const LOOK_S := 7.0  ## the floor staff reads this long before walking on
 const CUT_HEIGHT := 1.2  ## a wall on the camera's side is cut down to this
 
 var layout: TerminalLayout
@@ -40,6 +43,7 @@ var _inst := Instancer.new(100.0)
 var _rng := RandomNumberGenerator.new()
 ## outward normal (Vector3) -> the wall pieces, doors and signs on that side, cut away together
 var _sides := {}
+var _rounds: Array[Dictionary] = []  ## floor staff who walk: {person, from, to, t}
 
 
 func build(terminal: TerminalLayout) -> void:
@@ -48,6 +52,7 @@ func build(terminal: TerminalLayout) -> void:
 		child.queue_free()
 	forklifts.clear()
 	_sides.clear()
+	_rounds.clear()
 	_inst = Instancer.new(100.0)
 	_rng.seed = 11
 	_templates()
@@ -254,6 +259,11 @@ func _dress_walls() -> void:
 			continue
 		for k in _rng.randi_range(3, 7):
 			_inst.add("pallet", Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3.ONE * 0.6), Vector3(strip, k * 0.1, z)))
+	# The floor staff: a picker checking the racks, an apprentice by the hand pallet truck.
+	if h > 26.0:
+		_add_staff(Worker.PICKER, Vector3(strip + 0.85, 0, 9.0), -PI / 2.0, Vector3(strip + 0.85, 0, 21.0), true)
+	if not layout.inbound_doors.is_empty() and (layout.inbound_doors[0].x + 2.0) * s + 1.8 < w - s:
+		_add_staff(Worker.APPRENTICE, Vector3((layout.inbound_doors[0].x + 2.0) * s + 0.1, 0, s + 0.3), 0.3)
 	# East wall, south of the charger: cardboard waiting to be flattened.
 	for z in [15.0, 17.0]:
 		if absf(z - charger_z) < 5.0:
@@ -322,7 +332,8 @@ func _on_side(node: Node3D, normal: Vector3, hide := false) -> void:
 
 
 ## Cuts down the walls that face the camera and stands the others up again.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_walk_rounds(delta)
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or _sides.is_empty():
 		return
@@ -370,7 +381,51 @@ func add_forklift(cell: Vector2i, number: int) -> Node3D:
 	box.material_override = Models.material(Models.CARDBOARD)
 	box.position = Vector3(0, 0.78, 1.35)
 	load.add_child(box)
+	var driver := Worker.make(Worker.PICKER if number % 2 == 0 else Worker.APPRENTICE, DRIVER_SIZE)
+	driver.name = "Driver"
+	driver.turns = false
+	driver.pose = Worker.Pose.SIT
+	driver.position = SEAT
+	forklift.add_child(driver)
 	return forklift
+
+
+## Puts a forklift's driver at the wheel, beside the forklift (a break, a breakdown) or, hurt, on the floor there.
+static func pose_driver(forklift: Node3D, aboard: bool, hurt: bool) -> void:
+	var driver: Worker = forklift.get_node("Driver")
+	driver.pose = Worker.Pose.SIT if aboard else (Worker.Pose.SIT_FLOOR if hurt else Worker.Pose.NONE)
+	driver.position = SEAT if aboard else (Vector3(1.25, -0.78 * DRIVER_SIZE, 0.2) if hurt else Vector3(1.25, 0, 0.3))
+	driver.rotation.y = 0.0 if aboard else PI / 2.0
+
+
+## Someone of the floor staff, standing still or walking up and down between two points.
+func _add_staff(kind: String, at: Vector3, yaw: float, to := Vector3.INF, tablet := false) -> void:
+	var person := Worker.make(kind)
+	person.position = at
+	person.rest_yaw = yaw
+	person.rotation.y = yaw
+	if tablet:
+		person.give_tablet()
+		person.pose = Worker.Pose.READ
+	add_child(person)
+	if to != Vector3.INF:
+		_rounds.append({"person": person, "from": at, "to": to, "t": 0.0})
+
+
+## The rounds: look at the stock at one end, walk to the other, and back.
+func _walk_rounds(delta: float) -> void:
+	for round: Dictionary in _rounds:
+		var person: Worker = round.person
+		var way: float = round.from.distance_to(round.to) / Worker.STRIDE
+		round.t = fmod(round.t + delta, 2.0 * (way + LOOK_S))
+		var t: float = round.t
+		var back := t > way + LOOK_S
+		if back:
+			t -= way + LOOK_S
+		var walking := t > LOOK_S
+		var part := clampf((t - LOOK_S) / way, 0.0, 1.0)
+		person.position = round.from.lerp(round.to, 1.0 - part if back else part)
+		person.pose = Worker.Pose.NONE if walking else Worker.Pose.READ
 
 
 ## The forklift charging station (see ChargingStation), at the charger cell by the east wall.

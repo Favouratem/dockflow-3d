@@ -50,6 +50,10 @@ func build(terminal: TerminalLayout) -> void:
 	for cell in layout.forklift_homes:
 		_make_home(cell)
 	_make_office()
+	var corner := layout.cell_to_world(layout.staging_cells[0])  # they guide the crane's loads and count what comes in
+	_add_staff(Worker.APPRENTICE, corner + Vector3(-2.0, 0, 0.5), 2.4)
+	var stock := layout.cell_to_world(layout.staging_cells[-1])
+	_add_staff(Worker.PICKER, stock + Vector3(1.8, 0, 1.6), PI, stock + Vector3(-12.0, 0, 1.6), true)
 	_make_crane()
 	if not scenery:
 		_make_charger()

@@ -474,6 +474,7 @@ func _pose(i: int, delta: float) -> void:
 	load.visible = f.carried != null
 	if f.carried != null:
 		(load.get_child(1) as MeshInstance3D).material_override = _route_materials[f.carried.route % _route_materials.size()]
+	TerminalView.pose_driver(node, not f.injured and f.state != Forklift.State.DOWN and f.state != Forklift.State.ON_BREAK, f.injured)
 	var tag: Label3D = node.get_node("Tag")
 	var level := sim.level(f)
 	var status := "%d%%" % roundi(level * 100.0) if sim.config.events_enabled else ""
