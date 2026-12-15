@@ -221,6 +221,17 @@ func test_forced_weather_lasts_all_shift() -> void:
 	check(_sim({"forced_weather": "clear", "weather_clear_mean_s": 10}).weather_plan.is_empty())
 
 
+func test_showers_come_and_go_and_are_all_rain() -> void:
+	var sim := _sim({"forced_weather": "showers", "weather_clear_mean_s": 1800, "start_hour": 14})
+	check(sim.weather_plan.size() >= 2, str(sim.weather_plan.size()))
+	for spell: Dictionary in sim.weather_plan:
+		check(spell.kind == Simulation.Weather.RAIN)
+	check(sim.weather_plan[0].start_s > 0, "the shift starts dry")
+	check(FleetDashboard.shift_name(21, 8 * 3600) == "Night shift 21:00 - 05:00")
+	check(FleetDashboard.shift_name(14, 8 * 3600) == "Late shift 14:00 - 22:00")
+	check(FleetDashboard.shift_name(6, 8 * 3600) == "Day shift 06:00 - 14:00")
+
+
 func test_a_campaign_day_carries_credits_and_upgrades() -> void:
 	var sim := _sim({"start_hour": 14})
 	var fleet := sim.forklifts.size()

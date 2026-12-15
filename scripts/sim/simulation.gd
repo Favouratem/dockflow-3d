@@ -656,7 +656,8 @@ func door_name(door: DockDoor) -> String:
 
 
 ## Plans the shift's rain and snow: clear spells of random length (mean weather_clear_mean_s),
-## then rain or snow of weather_min_s .. weather_max_s; or one spell all shift (forced_weather).
+## then rain or snow of weather_min_s .. weather_max_s; or one spell all shift (forced_weather); or
+## "showers": the same random spells, all of them rain.
 func _plan_weather() -> void:
 	weather_plan.clear()
 	match config.forced_weather:
@@ -665,12 +666,15 @@ func _plan_weather() -> void:
 			return
 		"clear":
 			return
+	var showers: bool = config.forced_weather == "showers"
 	var t := 0.0
 	while true:
 		t += -log(1.0 - _plan_rng.randf()) * config.weather_clear_mean_s
 		if t >= config.shift_seconds:
 			return
 		var kind := Weather.SNOW if _plan_rng.randi_range(1, 100) <= config.snow_chance_pct else Weather.RAIN
+		if showers:
+			kind = Weather.RAIN
 		var length := _plan_rng.randi_range(config.weather_min_s, config.weather_max_s)
 		weather_plan.append({"start_s": int(t), "end_s": int(t) + length, "kind": kind})
 		t += length

@@ -209,6 +209,12 @@ func market() -> Array[Dictionary]:
 	return list
 
 
+## A campaign shift's upgrades from the level's shift before, the faster crane (or wagon crew) too.
+func carry_over(start_credits: int, bought: Dictionary) -> void:
+	super(start_credits, bought)
+	upgrades[CRANE] = bought.get(CRANE, 0)
+
+
 func buy(key: String) -> bool:
 	if key != CRANE:
 		return super(key)

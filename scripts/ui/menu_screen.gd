@@ -290,25 +290,36 @@ func _scores_page() -> void:
 
 
 func _campaign_page() -> void:
-	_title("Campaign: week %d" % campaign.week, 44)
-	_centred("Five shifts. Credits and market upgrades carry over; a day needs a star to move on.", 15, UiTheme.TEXT_DIM)
-	for line in campaign.day_lines():
-		var label := _centred(line, 20, UiTheme.HIGHLIGHT if line.begins_with(">") else UiTheme.TEXT)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	if campaign.day > 0 and not campaign.finished:
-		var bought := []
-		for key in campaign.upgrades:
-			bought.append("%s x%d" % [key, campaign.upgrades[key]])
-		_centred("Brought along: %d credits%s" % [maxi(campaign.credits, 0), ("  |  " + ", ".join(bought)) if not bought.is_empty() else ""], 16, UiTheme.ACCENT)
+	_title("Campaign: round %d  (%s)" % [campaign.week, Campaign.difficulty_for(campaign.week).replace("_", " ").capitalize()], 40)
+	_centred("Every level by day, at night and from day into night, in clear sky, rain and snow: %d shifts in a random order." % Campaign.SHIFTS.size(), 15, UiTheme.TEXT_DIM)
+	_centred("Each level keeps its credits and market upgrades for its next shift. A shift needs a star to move on.", 15, UiTheme.TEXT_DIM)
+	var columns := HBoxContainer.new()
+	columns.alignment = BoxContainer.ALIGNMENT_CENTER
+	columns.add_theme_constant_override("separation", 28)
+	_body.add_child(columns)
+	var next_level := -1 if campaign.finished else int(campaign.shift().level)
+	for level in Campaign.LEVELS.size():
+		var column := VBoxContainer.new()
+		columns.add_child(column)
+		column.add_child(UiTheme.label(Campaign.LEVELS[level].name, 19, UiTheme.ACCENT if level == next_level else UiTheme.TEXT, true))
+		for line in campaign.day_lines(level):
+			column.add_child(UiTheme.label(line, 15, UiTheme.HIGHLIGHT if line.begins_with(">") else UiTheme.TEXT))
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
-	_body.add_child(buttons)
 	if campaign.finished:
-		_centred("Week done! Score %.0f  (best week %.0f)" % [campaign.week_score, campaign.best_week], 24, UiTheme.GOOD, true)
-		buttons.add_child(UiTheme.button("Next week   N", _new_week, 18, 200))
+		_centred("Round done! Score %.0f  (best round %.0f)" % [campaign.round_score, campaign.best_week], 24, UiTheme.GOOD, true)
+		_body.add_child(buttons)
+		buttons.add_child(UiTheme.button("Next round   N", _new_week, 18, 200))
 	else:
-		buttons.add_child(UiTheme.button("Play %s   Enter" % Campaign.DAYS[campaign.day].name, _play_day, 18, 240))
+		var w := campaign.wallet(next_level)
+		var bought := []
+		for key in w.get("upgrades", {}):
+			bought.append("%s x%d" % [key, w.upgrades[key]])
+		var brought := ("Brought along: %d credits%s" % [w.credits, ("  |  " + ", ".join(bought)) if not bought.is_empty() else ""]) if not w.is_empty() else "The level's first shift this round: starting credits"
+		_centred("Next (%d of %d): %s.  %s" % [campaign.day + 1, Campaign.SHIFTS.size(), campaign.shift().title, brought], 16, UiTheme.ACCENT)
+		_body.add_child(buttons)
+		buttons.add_child(UiTheme.button("Play the next shift   Enter", _play_day, 18, 280))
 		if campaign.day > 0:
 			buttons.add_child(UiTheme.button("Start over   N", _new_week, 18, 200))
 	buttons.add_child(UiTheme.button("Back   Esc", func() -> void: show_page("main"), 18, 140))

@@ -85,11 +85,12 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	if campaign != null:
 		var text := ""
 		if not grade.won:
-			text = "The day needs a star: play %s again" % Campaign.DAYS[campaign.day].name
+			text = "The shift needs a star: play %s again" % campaign.shift().title
 		elif campaign.finished:
-			text = "Week %d done! Week score %.0f (best %.0f)" % [campaign.week, campaign.week_score, campaign.best_week]
+			text = "Round %d done! Round score %.0f (best %.0f)" % [campaign.week, campaign.round_score, campaign.best_week]
 		else:
-			text = "Next: %s, with %d credits" % [Campaign.DAYS[campaign.day].title, campaign.credits]
+			var w := campaign.wallet(campaign.shift().level)
+			text = "Next: %s, %s" % [campaign.shift().title, ("with %d credits" % w.credits) if not w.is_empty() else "with the level's starting credits"]
 		if grade.won:
 			list.add_child(UiTheme.label("Credits left %d  x %d  (10 + %d stars)  =  %d credits" % [campaign.last_left,
 				campaign.last_multiplier, campaign.last_multiplier - 10, campaign.last_left * campaign.last_multiplier], 18, UiTheme.ACCENT, true))
@@ -129,7 +130,7 @@ func show_results(summary: Dictionary, scores: HighScores, rank: int, campaign: 
 	if _campaign_day:
 		var won: bool = grade.won
 		var finished := campaign.finished
-		buttons.add_child(UiTheme.button(("Next day   N" if won else "Retry day   N") if not finished else "Week summary   N",
+		buttons.add_child(UiTheme.button(("Next shift   N" if won else "Play it again   N") if not finished else "Round summary   N",
 			func() -> void: next_day_pressed.emit(), 18, 180))
 	else:
 		buttons.add_child(UiTheme.button("Play again   R", func() -> void: again_pressed.emit(), 18, 180))

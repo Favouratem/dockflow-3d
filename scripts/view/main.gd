@@ -22,6 +22,7 @@ extends Node3D
 ##                  --gust wind, --crane a broken crane
 ##   --rail         the rail terminal; --rail-tutorial=2; --crane a stuck wagon door
 ##   --editor       the terminal editor, with the --layout if given
+##   --campaign     the campaign's next shift (give --harbour or --rail when it is there, or the hall is rebuilt)
 ##
 ## The hall and the town are built once, from one terminal. A shift on another terminal (a custom
 ## shift, the editor's test run, or the standard game after one of those) loads the scene again with
@@ -204,6 +205,8 @@ func _ready() -> void:
 			direct.custom = value
 		elif arg == "--editor":
 			direct.editor = true
+		elif arg == "--campaign":
+			direct.campaign = true
 		elif arg.begins_with("--layout="):
 			direct.layout = layout_data
 	var screenshot := false
@@ -215,6 +218,8 @@ func _ready() -> void:
 			menu.show_page(direct.page)
 	elif direct.has("editor"):
 		_edit_terminal("", layout_data)
+	elif direct.has("campaign"):
+		_play_day()
 	elif direct.has("custom"):
 		_play_custom(Library.fetch(Library.SCENARIOS, direct.custom))
 	elif direct.has("tutorial_step"):
@@ -495,7 +500,7 @@ func _again() -> void:
 	sim_view.restart()
 
 
-## The campaign's next day (or the lost day again, or the week summary after Friday).
+## The campaign's next shift (or the lost one again, or the round's summary after the last).
 func _play_day(choices: Dictionary = {}) -> void:
 	if campaign.finished:
 		_to_menu()

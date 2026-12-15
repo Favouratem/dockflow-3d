@@ -55,7 +55,8 @@ var fire_response_s := 240  ## the fire engine's drive from the fire station
 var fire_extinguish_s := 90  ## and the time it sprays
 var fire_damage_s := 180  ## while it burns, the staged pallet nearest the fire is lost this often
 var fire_burnout_s := 2400  ## left alone, the fire burns out by itself after this
-## A campaign day can fix the weather for the whole shift: "rain" or "snow" ("" = random).
+## A campaign shift can fix the weather for the whole shift: "rain", "snow" or "clear"; "showers": rain spells at
+## random times; "" = random rain and snow.
 var forced_weather := ""
 # New in 3D: the clock, night and floodlights.
 var start_hour := 6  ## 6: the day shift, 06:00-14:00; 14: the late shift, 14:00-22:00
@@ -231,8 +232,8 @@ func errors() -> PackedStringArray:
 		out.append("star_goals must be one of %s, got %s" % [Grading.GOALS.keys(), star_goals])
 	if start_hour < 0 or start_hour > 23:
 		out.append("start_hour must be 0 to 23, got %d" % start_hour)
-	if not ["", "rain", "snow", "clear"].has(forced_weather):
-		out.append("forced_weather must be rain, snow, clear or empty, got " + forced_weather)
+	if not ["", "rain", "snow", "clear", "showers"].has(forced_weather):
+		out.append("forced_weather must be rain, snow, clear, showers or empty, got " + forced_weather)
 	if inbound_doors > 10 or outbound_doors > 10:
 		out.append("at most 10 inbound and 10 outbound doors fit the terminal layout")
 	return out

@@ -478,7 +478,7 @@ func refresh(view: SimView) -> void:
 	_op_name.text = operator_name(focus)
 	var driver: Array = FleetPanel.driver_text(sim, focused)
 	var health: Array = FleetPanel.health_text(sim, focused)
-	_op_lines[0].text = "drives %s on the %s" % [FleetPanel.code(focus), "day shift" if cfg.start_hour < 12 else "late shift"]
+	_op_lines[0].text = "drives %s on the %s" % [FleetPanel.code(focus), shift_name(cfg.start_hour, cfg.shift_seconds).split(" ")[0].to_lower() + " shift"]
 	_op_lines[1].text = driver[0]
 	_op_lines[1].add_theme_color_override("font_color", ink_for(driver[1]))
 	_op_lines[2].text = "Health: %s" % health[0]
@@ -568,9 +568,9 @@ static func operator_name(index: int) -> String:
 	return NAMES[index % NAMES.size()]
 
 
-## "Day shift 06:00 - 14:00", or the late shift's hours.
+## "Day shift 06:00 - 14:00", or the late or night shift's hours.
 static func shift_name(start_hour: int, shift_seconds: int) -> String:
-	var title := "Day shift" if start_hour < 12 else "Late shift"
+	var title := "Day shift" if start_hour < 12 else ("Late shift" if start_hour < 20 else "Night shift")
 	return "%s %s - %s" % [title, UiTheme.clock(0, start_hour), UiTheme.clock(shift_seconds, start_hour)]
 
 

@@ -30,11 +30,14 @@ Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO,
 random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, C your own terminals and shifts, V the replays,
 S the settings (sound, volumes, start speed, player name), T the tutorial, Esc quits.
 
-**Campaign** (W): a week of five shifts. Monday is calm (Easy, clear sky), Tuesday normal, Wednesday snows all day,
-Thursday is the late shift (14:00-22:00, into the dark) and Friday is rush hour. The credits left at the end of a
-won day are multiplied by 10 plus the day's stars (200 credits and 2 stars carry 2400 credits), and they carry over
-to the next day with the market upgrades bought. A day needs at least one star to move on; a lost
-day is played again. After Friday the week's score is the sum of its days. Saved in `campaign.json`.
+**Campaign** (W): a tour of the warehouse, the harbour and the rail terminal. Each level has seven shifts: by day
+(06:00-14:00) in clear sky, rain all shift and snow all shift; at night (21:00-05:00, dark throughout) in the same
+three; and from day into night (14:00-22:00) with rain showers at random times. A round's 21 shifts come in a random
+order, drawn anew each round. Each level keeps its own credits and market upgrades for its next shift: the credits
+left at the end of a won shift are multiplied by 10 plus its stars (200 credits and 2 stars carry 2400 credits). A
+shift needs at least one star to move on; a lost shift is played again. The round's score is the sum of its shifts;
+the next round is harder (round 1 Easy, round 2 Normal, then Rush hour). Saved in `campaign.json`; a save of the old
+Monday-to-Friday week keeps its week number and best score and starts the tour.
 
 **Customise** (C): your own terminals and shifts, played beside the campaign.
 
@@ -224,7 +227,7 @@ The rules are the 2D game's, second for second. What differs:
   nearest it burns (a miss). Calling the brigade (`call_fire_brigade`, 40 cr) puts it out 4 minutes later plus
   90 s of spraying; left alone it burns out after 40 minutes. The settings are in `ScenarioConfig`.
   The weather is planned for the whole shift at its start (`weather_plan`, `forecast()`), so the top bar shows a
-  forecast ("Rain from 07:28"); `forced_weather` gives one kind all shift (the campaign's snowy Wednesday).
+  forecast ("Rain from 07:28"); `forced_weather` gives one kind all shift, or `showers`: rain spells at random times (the campaign).
 - More new rules, each behind its own switch, all off in `ScenarioConfig.make()` (the 2D tests) and on in `game()`:
   - **The clock and the dark** (`start_hour`, `sunset_hour` 19:30, `sunrise_hour`): the late shift runs
     14:00-22:00. After dark unloading takes 60 % longer unless the market's yard floodlights (45 cr) are bought.
@@ -377,7 +380,7 @@ The suites port the 2D game's core tests: `test_simulation.gd` (simulation, fork
 `test_events.gd` (random events, batteries, charging, the market), and `test_game.gd` (settings, high scores,
 the CSV event log, the tutorial's steps, the menu's choices), `test_weather_fire.gd` (rain, snow, fires and the
 fire brigade), `test_shift_features.gd` (the dark, special cargo, breaks, ambulance and police, the forecast) and
-`test_campaign_replay.gd` (the campaign week, replays play the same shift). Checks that compare exact numbers of a Python
+`test_campaign_replay.gd` (the campaign tour, replays play the same shift). Checks that compare exact numbers of a Python
 run test the same property instead, since the random numbers differ. `tests/suite.gd` has the shared helpers.
 
 `scripts/view/main.gd` also takes options for check runs; `--screenshot=C:/path/shot.png` saves one frame and quits:

@@ -174,3 +174,14 @@ func test_the_same_actions_give_the_same_shift() -> void:
 			sim.step()
 		scores.append(sim.results().score)
 	check(scores[0] == scores[1], str(scores))
+
+
+func test_the_faster_crane_carries_over() -> void:
+	var sim := HarbourSim.new(ScenarioConfig.harbour("normal", 1, true), null, DispatchRules.make("edd"))
+	var slow := sim.lift_s()
+	sim.carry_over(100, {HarbourSim.CRANE: 1, Market.SPEED: 1})
+	check(sim.upgrades[HarbourSim.CRANE] == 1 and sim.upgrades[Market.SPEED] == 1 and sim.credits == 100)
+	check(sim.lift_s() < slow, "the crane lifts faster")
+	var rail := RailSim.new(ScenarioConfig.rail("normal", 1, true), null, DispatchRules.make("edd"), RailLayout.new())
+	rail.carry_over(0, {HarbourSim.CRANE: 1})
+	check(rail.upgrades[HarbourSim.CRANE] == 1, "the faster wagon crew too")
