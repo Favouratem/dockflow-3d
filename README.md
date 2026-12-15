@@ -28,7 +28,9 @@ a shift with those choices at once.
 a row and Left/Right change it: difficulty (Easy, Normal,
 Rush hour), door control (manual, FCFS, greedy, Hungarian), forklift rule (FIFO, EDD, nearest, weighted) and
 random events (on, off). Enter starts the shift in place, H shows the high scores, W the campaign, C your own terminals and shifts, V the replays,
-S the settings (sound, volumes, start speed, player name), T the tutorial, Esc quits.
+S the settings (sound, volumes, start speed, player name), T the tutorial page, Esc the quit page. One click on a menu
+button opens its page on the right; a double click runs it at once (Start shift, Campaign: its next shift, Tutorial,
+Replays: the newest, Quit). The page's card always stays right of the logo and the menu buttons.
 
 **Campaign** (W): a tour of the warehouse, the harbour and the rail terminal. Each level has seven shifts: by day
 (06:00-14:00) in clear sky, rain all shift and snow all shift; at night (21:00-05:00, dark throughout) in the same

@@ -2,7 +2,9 @@ class_name MenuScreen
 extends Control
 ## The main menu, over the live 3D town (the demo shift plays on behind it, the camera circling).
 ## On the left, over a navy fade, the DockFlow logo (assets/ui/logo.png) and the menu: Start shift
-## (Enter), Campaign (W), Customise (C), Tutorial (T), Replays (V), High scores (H), Settings (S), Quit (Esc). On the
+## (Enter), Campaign (W), Customise (C), Tutorial (T), Replays (V), High scores (H), Settings (S), Quit (Esc).
+## One click on a menu button opens its page; a double click runs it at once (starts the shift, the campaign's
+## next shift, the tutorial, the newest replay, or quits). On the
 ## right a card: the shift setup of the 2D game's menu (difficulty, door control, forklift rule,
 ## random events; Up/Down choose a row, Left/Right change it), or the page picked on the left.
 
@@ -23,6 +25,8 @@ const PLACES := ["warehouse", "harbour", "rail terminal"]
 const VOLUMES := ["0 %", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"]
 const LOGO := "res://assets/ui/logo.png"
 const SIDE_WIDTH := 520.0  ## the logo and menu column, in UI pixels
+const CARD_LEFT := 460.0  ## where the logo and the menu buttons end: the card stays right of this
+const CARD_MARGIN := 28.0
 const NAVY := Color8(6, 30, 72)
 const NAVY_DEEP := Color8(2, 18, 46)
 const BLUE := Color8(36, 96, 200)
@@ -105,12 +109,11 @@ func _build_side() -> void:
 	buttons.add_theme_constant_override("separation", 7)
 	buttons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(buttons)
-	for b: Array in [["main", "Start shift", "Enter", _start], ["campaign", "Campaign", "W", func() -> void: show_page("campaign")],
-			["custom", "Customise", "C", func() -> void: show_page("custom")],
-				["tutorial", "Tutorial", "T", _tutorial], ["replays", "Replays", "V", func() -> void: show_page("replays")],
-			["scores", "High scores", "H", func() -> void: show_page("scores")],
-			["settings", "Settings", "S", func() -> void: show_page("settings")], ["quit", "Quit", "Esc", func() -> void: quit_pressed.emit()]]:
-		var button := _menu_button(b[1], b[2], b[3], b[0] == "main")
+	# page, name, key, and what a double click runs (null: the page is all there is)
+	for b: Array in [["main", "Start shift", "Enter", _start], ["campaign", "Campaign", "W", _play_campaign],
+			["custom", "Customise", "C", null], ["tutorial", "Tutorial", "T", _tutorial], ["replays", "Replays", "V", _newest_replay],
+			["scores", "High scores", "H", null], ["settings", "Settings", "S", null], ["quit", "Quit", "Esc", func() -> void: quit_pressed.emit()]]:
+		var button := _menu_button(b[1], b[2], b[0], b[3], b[0] == "main")
 		buttons.add_child(button)
 		_nav[b[0]] = button
 
@@ -139,8 +142,9 @@ func _card_theme() -> Theme:
 
 
 ## A wide menu button: its name on the left and its key on the right, navy with a blue rim, or
-## yellow for the main one (Start shift); a yellow rim marks the page shown.
-func _menu_button(text: String, key: String, action: Callable, primary: bool) -> Button:
+## yellow for the main one (Start shift); a yellow rim marks the page shown. A click opens which (a page);
+## a double click runs action as well, when there is one.
+func _menu_button(text: String, key: String, which: String, action: Variant, primary: bool) -> Button:
 	var button := Button.new()
 	button.text = "   " + text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -154,7 +158,16 @@ func _menu_button(text: String, key: String, action: Callable, primary: bool) ->
 	button.add_theme_color_override("font_outline_color", ink)
 	_style_button(button, primary, false)
 	button.pressed.connect(Sounds.click)
-	button.pressed.connect(action)
+	button.pressed.connect(func() -> void:
+		if button.get_meta("ran", false):  # the release of a double click that already ran it
+			button.set_meta("ran", false)
+		elif page != which:
+			show_page(which))
+	if action is Callable:
+		button.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
+				button.set_meta("ran", true)
+				(action as Callable).call())
 	var hint := UiTheme.label(key, 15, Color(NAVY_DEEP, 0.75) if primary else UiTheme.TEXT_DIM)
 	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	hint.offset_left = -70.0
@@ -227,6 +240,8 @@ func show_page(which: String) -> void:
 		"replays": _replays_page()
 		"custom": _custom_page()
 		"shift": _shift_page()
+		"tutorial": _tutorial_page()
+		"quit": _quit_page()
 	for key: String in _nav:
 		_style_button(_nav[key], _nav[key].get_meta("primary"), key == which or (key == "custom" and which == "shift"))
 	_recentre.call_deferred()
@@ -235,11 +250,16 @@ func show_page(which: String) -> void:
 ## Fits the card to its page: the shift setup low on the right, so the town shows above it; the
 ## other pages centred in the space right of the menu column.
 func _recentre() -> void:
+	var room := get_viewport_rect().size.x - CARD_LEFT - CARD_MARGIN
+	_panel.custom_minimum_size.x = 460.0 if page == "main" else clampf(room, 460.0, 760.0)
+	_panel.update_minimum_size()  # the new width counts at once, not from the next frame
 	_panel.reset_size()
 	if page == "main":
-		_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 28)
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, int(CARD_MARGIN))
 	else:
-		_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 28)
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, int(CARD_MARGIN))
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN  # should it still grow, it grows left, never off screen
+	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN if page == "main" else Control.GROW_DIRECTION_BOTH
 
 
 func _main_page() -> void:
@@ -586,6 +606,43 @@ func _start() -> void:
 	start_pressed.emit(choices())
 
 
+func _play_campaign() -> void:
+	if campaign.finished:
+		show_page("campaign")
+	else:
+		_play_day()
+
+
+## Watches the newest replay, or shows the (empty) list.
+func _newest_replay() -> void:
+	var found := Replays.list()
+	if found.is_empty():
+		show_page("replays")
+	else:
+		replay_pressed.emit(found[0].path)
+
+
+func _tutorial_page() -> void:
+	_title("Tutorial", 44)
+	_centred("A guided shift that shows the game step by step, in the place chosen here.", 16, UiTheme.TEXT_DIM)
+	_selector("Place", PLACES, _choices[4], func(i: int) -> void: _choices[4] = i)
+	var start := UiTheme.button("Start the tutorial   Enter", _tutorial, 18, 280)
+	start.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_body.add_child(start)
+	_back_button()
+
+
+func _quit_page() -> void:
+	_title("Quit DockFlow?", 44)
+	_centred("Your campaign, scores, replays and settings are saved.", 16, UiTheme.TEXT_DIM)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 12)
+	_body.add_child(buttons)
+	buttons.add_child(UiTheme.button("Quit   Enter", func() -> void: quit_pressed.emit(), 18, 180))
+	buttons.add_child(UiTheme.button("Back   Esc", func() -> void: show_page("main"), 18, 180))
+
+
 func _tutorial() -> void:
 	tutorial_pressed.emit(choices())
 
@@ -600,6 +657,7 @@ func _title(text: String, size: int) -> void:
 func _centred(text: String, size: int, colour: Color, bold := false) -> Label:
 	var label := UiTheme.label(text, size, colour, bold)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # the card's width is fixed: a long line wraps
 	_body.add_child(label)
 	return label
 
@@ -704,11 +762,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_W: show_page("campaign")
 			KEY_V: show_page("replays")
 			KEY_C: show_page("custom")
-			KEY_T: _tutorial()
-			KEY_ESCAPE: quit_pressed.emit()
+			KEY_T: show_page("tutorial")
+			KEY_ESCAPE: show_page("quit")
 			_: handled = false
 	elif page == "campaign" and (key == KEY_ENTER or key == KEY_KP_ENTER) and not campaign.finished:
 		_play_day()
+	elif page == "tutorial" and (key == KEY_ENTER or key == KEY_KP_ENTER):
+		_tutorial()
+	elif page == "quit" and (key == KEY_ENTER or key == KEY_KP_ENTER):
+		quit_pressed.emit()
 	elif page == "campaign" and key == KEY_N:
 		_new_week()
 	elif page == "custom" and key >= KEY_1 and key <= KEY_9:
