@@ -113,6 +113,21 @@ func set_level(key: String, level: float) -> void:
 	_loops[key].target = clampf(level, 0.0, 1.0)
 
 
+## The shift's music: one of the place's tracks (music_warehouse_1, music_harbour_2 ...), or one of the Christmas
+## tracks (music_snow_n) when it snows all shift; pick chooses which (any number, e.g. randi()). music_shift, or
+## the menu's music, while a place has none.
+func shift_track(place: String, snow_all_shift: bool, pick: int) -> String:
+	var prefix := "music_snow_" if snow_all_shift else "music_%s_" % place
+	var found: Array[String] = []
+	for key: String in _streams:
+		if key.begins_with(prefix):
+			found.append(key)
+	if found.is_empty():
+		return "music_shift"
+	found.sort()
+	return found[posmod(pick, found.size())]
+
+
 ## Cross-fades to a music track; "" fades the music out.
 func music(key: String) -> void:
 	if key != "" and not has(key):

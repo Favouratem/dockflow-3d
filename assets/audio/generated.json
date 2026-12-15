@@ -160,5 +160,86 @@
     "seconds": 59.5,
     "loop": true,
     "made": "2026-12-06"
+  },
+  "music_harbour_1": {
+    "source": "imported",
+    "file": "music_harbour_1.mp3",
+    "original": "ES_Mi Boricua - El Equipo Del Norte.mp3",
+    "prompt": "Mi Boricua - El Equipo Del Norte",
+    "seconds": 196.01,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_harbour_2": {
+    "source": "imported",
+    "file": "music_harbour_2.mp3",
+    "original": "ES_Smoothest Blue - Beck and Call.mp3",
+    "prompt": "Smoothest Blue - Beck and Call",
+    "seconds": 121.81,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_rail_1": {
+    "source": "imported",
+    "file": "music_rail_1.mp3",
+    "original": "ES_Loving You Is Easy - Adelyn Paik.mp3",
+    "prompt": "Loving You Is Easy - Adelyn Paik",
+    "seconds": 164.24,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_rail_2": {
+    "source": "imported",
+    "file": "music_rail_2.mp3",
+    "original": "ES_The Unforeseen STEMS MELODY - Siddharth Parashar.mp3",
+    "prompt": "The Unforeseen STEMS MELODY - Siddharth Parashar",
+    "seconds": 169.86,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_snow_1": {
+    "source": "imported",
+    "file": "music_snow_1.mp3",
+    "original": "ES_Christmas Time Again (Instrumental Version) - Roy Edwin Williams.mp3",
+    "prompt": "Christmas Time Again (Instrumental Version) - Roy Edwin Williams",
+    "seconds": 161.76,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_snow_2": {
+    "source": "imported",
+    "file": "music_snow_2.mp3",
+    "original": "ES_Neon Christmas (Instrumental Version) - OTE.mp3",
+    "prompt": "Neon Christmas (Instrumental Version) - OTE",
+    "seconds": 203.28,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_warehouse_1": {
+    "source": "imported",
+    "file": "music_warehouse_1.mp3",
+    "original": "ES_Heckler on the Roof - Harry Edvino.mp3",
+    "prompt": "Heckler on the Roof - Harry Edvino",
+    "seconds": 161.95,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_warehouse_2": {
+    "source": "imported",
+    "file": "music_warehouse_2.mp3",
+    "original": "ES_Trip Trap Trouble - Speedy The Spider.mp3",
+    "prompt": "Trip Trap Trouble - Speedy The Spider",
+    "seconds": 127.92,
+    "loop": true,
+    "made": "2026-12-15"
+  },
+  "music_warehouse_3": {
+    "source": "imported",
+    "file": "music_warehouse_3.mp3",
+    "original": "ES_Issues (Instrumental Version) - I'MIN.mp3",
+    "prompt": "Issues (Instrumental Version) - I'MIN",
+    "seconds": 154.2,
+    "loop": true,
+    "made": "2026-12-15"
   }
 }

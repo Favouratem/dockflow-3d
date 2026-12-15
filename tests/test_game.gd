@@ -111,6 +111,23 @@ func test_the_sound_list_is_complete_and_missing_sounds_stay_quiet() -> void:
 	sounds.free()
 
 
+func test_each_place_has_its_music_and_snow_has_christmas() -> void:
+	var sounds := Sounds.new()
+	sounds._load_generated()
+	for place: String in ["warehouse", "harbour", "rail"]:
+		var heard := {}
+		for pick in 12:
+			var key := sounds.shift_track(place, false, pick)
+			check(key.begins_with("music_%s_" % place) and sounds.has(key), key)
+			heard[key] = true
+		check(heard.size() >= 2, place + " has more than one track")
+		var snow := sounds.shift_track(place, true, 1)
+		check(snow.begins_with("music_snow_") and sounds.has(snow), snow)
+	check(sounds.shift_track("warehouse", true, 0) != sounds.shift_track("warehouse", true, 1), "both Christmas tracks play")
+	check(sounds.shift_track("moon", false, 0) == "music_shift", "a place without tracks")
+	sounds.free()
+
+
 func test_menu_choices_are_the_2d_game_s() -> void:
 	check(MenuScreen.DIFFICULTIES == ScenarioConfig.DIFFICULTIES)
 	check(MenuScreen.RULES == Array(DispatchRules.NAMES), str(DispatchRules.NAMES))

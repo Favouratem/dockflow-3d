@@ -340,7 +340,12 @@ Volume, Music and Effects.
 
 Most of them now come from Epidemic Sound (under the user's licence, so the repository stays private): heavy and
 light rain, winter wind and falling snow (layered while it snows), the sirens (close for the fire engine and the
-police, distant for the ambulance), "Morning Song" by Franz Gordon as the music (menu and shifts), a mouse click on
+police, distant for the ambulance), "Morning Song" by Franz Gordon behind the menu, and in a shift one of its
+place's tracks, picked at random: the warehouse "Heckler on the Roof" (Harry Edvino), "Trip Trap Trouble" (Speedy The
+Spider) or "Issues" (I'MIN); the harbour "Mi Boricua" (El Equipo Del Norte) or "Smoothest Blue" (Beck and Call); the
+rail terminal "Loving You Is Easy" (Adelyn Paik) or "The Unforeseen" (Siddharth Parashar). A shift with snow all shift
+plays Christmas music instead: "Christmas Time Again" (Roy Edwin Williams) or "Neon Christmas" (OTE)
+(`Sounds.shift_track`; keys `music_<place>_n` and `music_snow_n`). Also a mouse click on
 every button, tyres and a door when an emergency vehicle pulls up, a pass-by when one sets off, a horn when an
 outbound truck leaves, gravel when a truck rolls in, a door slam when the thieves are caught and a car driving off
 when they get away. In `sounds.json` these entries name their original file (`file`), and `max_s` keeps only the

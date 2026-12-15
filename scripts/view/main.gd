@@ -492,7 +492,8 @@ func _play_here(options: Dictionary) -> void:
 	camera_rig.focus(_middle())
 	camera_rig.set_zoom(HARBOUR_ZOOM if layout is HarbourLayout else PLAY_ZOOM)
 	sim_view.start(options)
-	sounds.music("music_shift")
+	var place := "rail" if layout is RailLayout else ("harbour" if layout is HarbourLayout else "warehouse")
+	sounds.music(sounds.shift_track(place, sim_view.sim.config.forced_weather == "snow", randi()))
 
 
 func _again() -> void:
