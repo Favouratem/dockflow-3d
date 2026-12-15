@@ -561,6 +561,14 @@ func yard_rect() -> Rect2:
 	return _yard_panel.get_global_rect()
 
 
+## The part of the screen between the side panels and under the top bar, where the scene shows.
+func scene_rect() -> Rect2:
+	var left := _yard_panel.get_global_rect().end.x if _yard_panel.visible else 0.0
+	var right := _dash_panel.get_global_rect().position.x if _dash_panel.visible else get_viewport().get_visible_rect().size.x
+	var top := _top_bar.get_global_rect().end.y if _top_bar.visible else 0.0
+	return Rect2(left, top, maxf(right - left, 0.0), get_viewport().get_visible_rect().size.y - top)
+
+
 ## True if a screen point is on one of the panels (so the click is not for the 3D scene).
 func covers(point: Vector2) -> bool:
 	for panel: Control in [_top_bar, _yard_panel, _dash_panel, _tutorial, _market, _fleet, _dashboard, manager]:

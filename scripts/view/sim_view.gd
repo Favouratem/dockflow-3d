@@ -284,8 +284,21 @@ func _process(delta: float) -> void:
 		_update_door_labels()
 		if not demo:
 			hud.refresh()
+	_spread_tags(delta)
 	if sim.finished and not _over:
 		_finish()
+
+
+## The door labels and the forklift tags, laid out so that none covers another (TagLayout).
+func _spread_tags(delta: float) -> void:
+	var labels: Array[Label3D] = []
+	for key in ["-1:", "1:"]:
+		for i in 8:
+			if _door_labels.has(key + str(i)):
+				labels.append(_door_labels[key + str(i)])
+	for node in terminal.forklifts:
+		labels.append(node.get_node("Tag"))
+	TagLayout.spread(labels, get_viewport().get_camera_3d(), delta, hud.scene_rect() if hud and hud.visible and not demo else Rect2())
 
 
 ## Simulated seconds per real second now: 0 while paused, in the market, during a tutorial reading
