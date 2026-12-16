@@ -318,6 +318,9 @@ The harbour's vans are in `assets/models/vans`, in their own colours:
 | `../emergency/fire-engine.glb` | [Fire Engine by Polyfork](https://polyfork.dev/asset/fire-engine-7d476b), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `../emergency/police-cruiser.glb` | [Police Cruiser by Polyfork](https://polyfork.dev/asset/police-cruiser-a2d25e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `../people/police-officer.glb` | [Police Officer by Polyfork](https://polyfork.dev/asset/police-officer-1cc379), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../emergency/ambulance-van.glb` | [Ambulance Van by Polyfork](https://polyfork.dev/asset/ambulance-van-29919a), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../people/paramedic.glb` | [Paramedic by Polyfork](https://polyfork.dev/asset/paramedic-b0f358), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `../people/piste-patroller.glb` | [Piste Patroller by Polyfork](https://polyfork.dev/asset/piste-patroller-cef4c2), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `crew-minivan.glb`, `delivery-van.glb` | supplied by the author; the files name no source or licence |
 
 The people are in `assets/models/people`, supplied by the player and in their own colours (the files carry no licence
@@ -325,8 +328,9 @@ information): `shift-supervisor-base.glb` is the shift manager, `order-picker-ba
 `warehouse-apprentice-base.glb` are the forklift drivers, the wagon crews and the floor staff. `scripts/view/worker.gd`
 plays their Idle, Walk and Run animations and adds the poses (carry, read, talk, sit).
 The two police officers and the two firefighters (`firefighter.glb`, whose file names no author or licence and has no
-animations, so it borrows the officer's) belong to `scripts/view/emergency_crew.gd`; the train's, the fire engine's and
-the police car's wheels, doors and coupling rods move in `scripts/view/wheeled_model.gd`.
+animations, so it borrows the officer's) belong to `scripts/view/emergency_crew.gd`, and so do the ambulance's paramedic
+and patroller, who walk in through the nearest dock door to a hurt driver and stay with them while they are treated;
+the train's, the fire engine's, the ambulance's and the police car's wheels, doors and coupling rods move in `scripts/view/wheeled_model.gd`.
 
 ## Sound and music
 

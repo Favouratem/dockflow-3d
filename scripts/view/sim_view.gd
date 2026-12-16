@@ -258,6 +258,12 @@ func _process(delta: float) -> void:
 	if brigade:
 		brigade.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
 	if responders:
+		var hurt := sim.injured_forklift
+		responders.patient = Vector3.INF
+		if hurt != null:
+			var forklift := terminal.forklifts[sim.forklifts.find(hurt)]
+			responders.patient = (forklift.get_node("Driver") as Node3D).global_position
+			responders.beside = forklift.global_position
 		responders.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
 	if night:
 		night.sync(sim, clampf(_acc, 0.0, 1.0))

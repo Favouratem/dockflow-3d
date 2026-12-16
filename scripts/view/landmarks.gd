@@ -65,6 +65,7 @@ func register_templates() -> void:
 	for car in CARS:
 		inst.register(car, _lengthwise(Models.city(car)))
 	inst.register("police_car", WheeledModel.make("emergency/police-cruiser", Responders.CRUISER_LENGTH))
+	inst.register("ambulance", WheeledModel.make("emergency/ambulance-van", Responders.AMBULANCE_LENGTH))
 	for prop in ["Light", "BusStop", "ParkBenchLong", "ParkBenchShort", "TrashCanLarge", "FireHydrant", "PostBox", "Dumpster"]:
 		inst.register(prop, Models.prop(prop))
 	inst.register("fountain", Models.fountain(1.0))
@@ -151,7 +152,8 @@ func _hospital(lot: Rect2) -> void:
 		_ambulance(bay + Vector3(i * 4.0, 0, 0))
 	hospital = lot
 	ambulance_home = bay + Vector3(-4.5, 0, 0)  # Responders' ambulance stands beside the parked two
-	_parking(Rect2(lot.position.x + 6, lot.end.y - 30, lot.size.x - 12, 26), 0.5)
+	var keep_clear := Rect2(bay.x - 8.5, bay.z - 4.5, 18.0, 9.0)  # the three ambulances and their crew
+	_parking(Rect2(lot.position.x + 6, lot.end.y - 30, lot.size.x - 12, 26), 0.5, keep_clear)
 
 
 func _fire_station(lot: Rect2) -> void:
@@ -396,12 +398,16 @@ func _helipad(at: Vector3, radius: float) -> void:
 	inst.add_box("white", at + Vector3(0, 0.2, 0), Vector3(4.4, 0.05, 0.8), 0.0, 0.0, 0.0, false)
 
 
-func _parking(area: Rect2, fill: float) -> void:
+## keep_clear: no car or bay line there (the hospital's ambulance bay).
+func _parking(area: Rect2, fill: float, keep_clear := Rect2()) -> void:
 	inst.add_box("lot", Vector3(area.get_center().x, -0.2, area.get_center().y), Vector3(area.size.x, 0.22, area.size.y), 0.0, 0.0, 0.0, false)
 	var row_z := area.position.y + 4.0
 	while row_z < area.end.y - 3.0:
 		var x := area.position.x + 2.0
 		while x < area.end.x - 2.0:
+			if keep_clear.has_area() and keep_clear.intersects(Rect2(x - 0.2, row_z - 2.5, 3.2, 5.0)):
+				x += 2.8
+				continue
 			inst.add_box("white", Vector3(x, 0.02, row_z), Vector3(0.12, 0.02, 5.0), 0.0, 0.0, 0.0, false)
 			if rng.randf() < fill:
 				var car: String = CARS[rng.randi_range(0, CARS.size() - 1)]
@@ -424,9 +430,7 @@ func _bus(at: Vector3, yaw: float) -> void:
 
 
 func _ambulance(at: Vector3) -> void:
-	inst.add_box("white", at, Vector3(2.3, 2.6, 5.6))
-	inst.add_box("red", at + Vector3(0, 1.2, 0), Vector3(2.35, 0.3, 5.65))
-	inst.add_box("glass_dark", at + Vector3(0, 1.8, 2.4), Vector3(2.2, 0.7, 0.9))
+	inst.add("ambulance", Transform3D(Basis.IDENTITY, Vector3(at.x, 0, at.z)))
 
 
 func _base(lot: Rect2, key: String) -> void:

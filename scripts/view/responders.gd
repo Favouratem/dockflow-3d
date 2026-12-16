@@ -5,11 +5,16 @@ extends Node3D
 ## when the player clicks the building, it drives with flashing beacons along the streets and
 ## through the yard gate to the yard beside the hall, and home again once the job is done. Like the
 ## fire engine (FireBrigade) its place follows the simulation's clock, so it arrives exactly when
-## the simulation says. Two officers (EmergencyCrew) come with the patrol car. The thieves' van stands in the exit yard while a theft goes on.
+## the simulation says. Two officers (EmergencyCrew) come with the patrol car; a paramedic and a patroller come with
+## the ambulance and walk in through the nearest dock door to the hurt driver, and back when the treatment is over.
+## The thieves' van stands in the exit yard while a theft goes on.
 
 const PARK_GAP := 27.0  ## where they stop, from the door wall into the yard (past docked trailers)
 const VAN_GAP := 30.0
 const CRUISER_LENGTH := 5.0
+const AMBULANCE_LENGTH := 6.0
+const SQUEEZE := 1.6  ## the medics pass a docked trailer this far from the door's middle
+const MEDICS_THERE := 0.4  ## the medics reach the driver by this part of the treatment, however far they run
 const ARREST_S := 4.0  ## real seconds the officers spend at the caught thieves' van
 const REAL := 60.0  ## simulated seconds per real second at normal speed
 
@@ -20,6 +25,10 @@ var ambulance: Vehicle
 var police: Vehicle
 var van: Node3D
 var officers: EmergencyCrew
+var medics: EmergencyCrew
+var patient := Vector3.INF  ## where the hurt driver lies (set by SimView each frame)
+var beside := Vector3.INF  ## ... and the middle of their forklift
+var _hurry := 0.0  ## the medics' least pace on this call, per simulated second a real second
 var _arrest := 0.0  ## how long the officers still stay at the van
 var _coming := false  ## the police were on their way in the last frame
 var _hospital_label: Label3D
@@ -47,6 +56,8 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	police = _vehicle(_make_police_car(), world.police_home, "police_siren")
 	officers = EmergencyCrew.make(Worker.POLICE)
 	add_child(officers)
+	medics = EmergencyCrew.make(Worker.PARAMEDIC, Worker.PATROLLER)
+	add_child(medics)
 	van = _make_van()
 	van.visible = false
 	add_child(van)
@@ -66,6 +77,7 @@ func reset() -> void:
 	_arrest = 0.0
 	_coming = false
 	officers.at_home(police.node)
+	medics.at_home(ambulance.node)
 
 
 ## True when a click (ground point or near the label on screen) is on the hospital.
@@ -90,7 +102,24 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		var cell := layout.cell_to_world(hurt.position)
 		var side := -1 if cell.z < layout.height * TerminalLayout.CELL_SIZE / 2.0 else 1
 		_route_for(ambulance, "%d:%d" % [hurt.id, side], side, cell.x, PARK_GAP, true)
-	_trip(ambulance, amb_called, (now - sim.ambulance_called_s) / float(cfg.ambulance_response_s), rate, delta, cfg.ambulance_response_s)
+	var pace := clampf(rate / REAL, 0.0, 6.0)
+	if amb_called:
+		_trip(ambulance, true, (now - sim.ambulance_called_s) / float(cfg.ambulance_response_s), rate, delta, cfg.ambulance_response_s)
+		if ambulance.progress >= 1.0 and patient != Vector3.INF:
+			var paths := _medic_paths(sim)
+			_hurry = _length(paths[0]) / (EmergencyCrew.RUN * MEDICS_THERE * cfg.treatment_s)
+			medics.follow(ambulance.node, paths, patient, maxf(pace, _hurry * rate), delta)
+			for person in medics.people:
+				person.pose = Worker.Pose.TALK if person.position.distance_to(patient) < 1.6 else Worker.Pose.NONE
+		else:
+			medics.ride()
+	elif not medics.aboard:  # the treatment is over: back to the ambulance first
+		medics.come_back(ambulance.node, maxf(pace, _hurry * rate), delta)
+		_flash(ambulance, true)
+	else:
+		_trip(ambulance, false, 0.0, rate, delta, cfg.ambulance_response_s)
+		if ambulance.progress <= 0.0:
+			medics.at_home(ambulance.node)
 	_hospital_label.modulate = Color8(255, 110, 110) if hurt != null and not amb_called else Color8(255, 235, 235)
 	_hospital_label.text = "HOSPITAL\nclick: call an ambulance (%d cr)" % cfg.ambulance_cost if hurt != null and not amb_called else "HOSPITAL"
 	# The police: to the thieves' van at the exit door.
@@ -99,7 +128,6 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	if _coming and not theft and not sim.events.is_empty() and _caught(sim):
 		_arrest = ARREST_S
 	_coming = pol_called
-	var pace := clampf(rate / REAL, 0.0, 6.0)
 	if theft:
 		_arrest = 0.0
 	van.visible = theft or _arrest > 0.0
@@ -126,6 +154,40 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 			officers.at_home(police.node)
 	_police_label.modulate = Color8(130, 170, 255) if theft and not pol_called else Color8(225, 235, 255)
 	_police_label.text = "POLICE\nclick: call the police (%d cr)" % cfg.police_cost if theft and not pol_called else "POLICE"
+
+
+## The medics' ways from the ambulance to the hurt driver: along the yard to the nearest dock door on that side,
+## past the docked trailer's side, in, and to a place either side of the driver.
+func _medic_paths(sim: Simulation) -> Array:
+	var stop := ambulance.node.position
+	var side := -1 if stop.z < layout.height * TerminalLayout.CELL_SIZE / 2.0 else 1
+	var wall_z := 0.0 if side < 0 else layout.height * TerminalLayout.CELL_SIZE
+	var door_x := patient.x
+	var best := INF
+	for door: DockDoor in (sim.inbound_doors if side < 0 else sim.outbound_doors):
+		var x := layout.cell_to_world(door.position).x
+		if absf(x - patient.x) < best:
+			best = absf(x - patient.x)
+			door_x = x
+	var gap_x := door_x + (SQUEEZE if patient.x >= door_x else -SQUEEZE)
+	var out := (patient - beside) if beside != Vector3.INF else Vector3.RIGHT
+	out.y = 0.0
+	out = out.normalized() if out.length() > 0.01 else Vector3.RIGHT
+	var across := Vector3(-out.z, 0, out.x)
+	var paths: Array = []
+	for i in 2:
+		var place := patient + out * 0.7 + across * (0.8 if i == 0 else -0.8)
+		place.y = 0.0
+		paths.append([Vector3(gap_x, 0, stop.z), Vector3(gap_x, 0, wall_z + side * 2.0), Vector3(gap_x, 0, wall_z - side * 2.0), place])
+	return paths
+
+
+## How far the ambulance's door is from a path's end (metres).
+func _length(path: Array) -> float:
+	var total := ambulance.node.position.distance_to(path[0])
+	for i in range(1, path.size()):
+		total += (path[i - 1] as Vector3).distance_to(path[i])
+	return total
 
 
 ## Did the last theft end with an arrest?
@@ -248,22 +310,11 @@ func _vehicle(node: Node3D, home: Vector3, siren_key: String) -> Vehicle:
 	return v
 
 
+## The player's ambulance van, with blue lenses and lights on its roof.
 func _make_ambulance() -> Node3D:
-	var root := Node3D.new()
+	var root := WheeledModel.make("emergency/ambulance-van", AMBULANCE_LENGTH)
 	root.name = "Ambulance"
-	var white := Models.material(Color8(244, 244, 240))
-	var red := Models.material(Color8(206, 36, 40))
-	var glass := Models.material(Color8(60, 90, 120))
-	var dark := Models.material(Color8(34, 36, 40))
-	_box(root, Vector3(2.3, 2.6, 4.2), Vector3(0, 1.75, -0.8), white)  # the box
-	_box(root, Vector3(2.2, 1.7, 1.8), Vector3(0, 1.3, 2.2), white)  # the cab
-	_box(root, Vector3(2.1, 0.7, 0.08), Vector3(0, 1.75, 3.12), glass)
-	_box(root, Vector3(2.35, 0.3, 6.1), Vector3(0, 1.4, 0.1), red)  # stripe
-	for side: float in [-1.0, 1.0]:  # red crosses on the sides
-		_box(root, Vector3(0.05, 1.0, 0.3), Vector3(side * 1.17, 2.2, -0.8), red)
-		_box(root, Vector3(0.05, 0.3, 1.0), Vector3(side * 1.17, 2.2, -0.8), red)
-	_wheels(root, dark, [-2.0, 2.2], 0.45, 1.05)
-	_beacons(root, [Color8(40, 90, 255), Color8(40, 90, 255)], 3.1, 1.2)
+	_beacons(root, [Color8(40, 90, 255), Color8(40, 90, 255)], 2.78, 1.2)
 	return root
 
 

@@ -11,6 +11,8 @@ const APPRENTICE := "warehouse-apprentice-base"
 const SUPERVISOR := "shift-supervisor-base"
 const POLICE := "police-officer"
 const FIREFIGHTER := "firefighter"
+const PARAMEDIC := "paramedic"
+const PATROLLER := "piste-patroller"  ## the ambulance's second medic, in rescue red
 const STRIDE := 1.5  ## metres a second the Walk animation shows
 const RUN_STRIDE := 3.6
 
