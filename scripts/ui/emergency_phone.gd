@@ -61,10 +61,10 @@ func _init() -> void:
 	_choices.add_theme_constant_override("separation", 6)
 	_choices.visible = false
 	box.add_child(_choices)
-	var fire := _key_button("Feuer  F", "feuer", 0)
+	var fire := _key_button("1  Feuer", "feuer", 0)
 	fire.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_choices.add_child(fire)
-	var rescue := _key_button("Rettungsdienst  R", "rettung", 0)
+	var rescue := _key_button("2  Rettungsdienst", "rettung", 0)
 	rescue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_choices.add_child(rescue)
 	_german = UiTheme.label("", 15, UiTheme.TEXT, true)

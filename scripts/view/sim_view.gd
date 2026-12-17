@@ -236,6 +236,7 @@ func restart() -> void:
 func _process(delta: float) -> void:
 	if sim == null:
 		return
+	_put_phone_away_if_unfit()
 	var spd := current_speed()
 	traffic.time_scale = spd
 	if spd > 0.0 and not sim.finished:
@@ -717,6 +718,7 @@ func _after_input() -> void:
 
 func _key(event: InputEventKey) -> bool:
 	var key := event.keycode
+	_put_phone_away_if_unfit()
 	if hud != null and hud.phone != null and hud.phone.is_open and _phone_key(key):
 		return true
 	if market_open:
@@ -830,23 +832,31 @@ func _key(event: InputEventKey) -> bool:
 	return true
 
 
-## The emergency phone is open: it takes the digits, Enter, Backspace and Esc (and F or R once 112 asks).
+## The phone is put away when the shift is paused, the market or the fleet dashboard is open, or the shift is over.
+func _put_phone_away_if_unfit() -> void:
+	if hud != null and hud.phone != null and hud.phone.is_open and (paused or market_open or fleet_open or sim == null or sim.finished):
+		hud.phone.close_phone()
+
+
+## The emergency phone is open: it takes the digits (1 and 2 answer the 112 question), Enter, Backspace and Esc.
 func _phone_key(key: Key) -> bool:
 	var phone := hud.phone
+	var digit := -1
 	if key >= KEY_0 and key <= KEY_9:
-		phone.press(str(key - KEY_0))
+		digit = key - KEY_0
 	elif key >= KEY_KP_0 and key <= KEY_KP_9:
-		phone.press(str(key - KEY_KP_0))
+		digit = key - KEY_KP_0
+	if digit >= 0:
+		if phone.choices_visible() and (digit == 1 or digit == 2):
+			phone.press("feuer" if digit == 1 else "rettung")
+		else:
+			phone.press(str(digit))
 	elif key == KEY_ENTER or key == KEY_KP_ENTER:
 		phone.press("call")
 	elif key == KEY_BACKSPACE:
 		phone.press("back")
 	elif key == KEY_ESCAPE or key == KEY_H:
 		phone.close_phone()
-	elif key == KEY_F and phone.choices_visible():
-		phone.press("feuer")
-	elif key == KEY_R and phone.choices_visible():
-		phone.press("rettung")
 	else:
 		return false
 	return true

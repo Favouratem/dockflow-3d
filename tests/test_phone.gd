@@ -156,3 +156,41 @@ func test_the_phone_stays_shut_in_a_replay() -> void:
 	shut._key(_key(KEY_H))
 	check(not shut.hud.phone.is_open, "no phone after the shift")
 	_drop(shut)
+
+
+func test_112_choice_by_digit_and_never_f_or_r() -> void:
+	var view := _view()
+	view.sim.credits = 100
+	view.sim.injure(view.sim.forklifts[0])
+	var phone := view.hud.phone
+	phone.open_phone()
+	for code: Key in [KEY_1, KEY_1, KEY_2, KEY_ENTER]:
+		view._key(_key(code))
+	check(phone.choices_visible())
+	check(not view._phone_key(KEY_F) and not view._phone_key(KEY_R), "F and R stay the shift's")
+	check(view.sim.ambulance_called_s < 0 and phone.choices_visible(), "F and R chose nothing")
+	check(view._key(_key(KEY_2)), "2 answers Rettungsdienst")
+	check(view.sim.ambulance_called_s >= 0, "the ambulance was sent")
+	_drop(view)
+
+
+func test_the_phone_is_put_away_on_pause_market_and_the_end() -> void:
+	for state in ["pause", "market", "fleet", "end"]:
+		var view := _view()
+		view.sim.credits = 100
+		view.sim.injure(view.sim.forklifts[0])
+		view.hud.phone.open_phone()
+		for code: Key in [KEY_1, KEY_1, KEY_2, KEY_ENTER]:
+			view._key(_key(code))
+		match state:
+			"pause": view.paused = true
+			"market": view.market_open = true
+			"fleet": view.fleet_open = true
+			"end": view.sim.now = view.sim.config.shift_seconds
+		if state == "pause":
+			view._key(_key(KEY_2))  # the key itself puts it away
+		else:
+			view._put_phone_away_if_unfit()  # (a digit would go on to the market's or the fleet's own keys)
+		check(not view.hud.phone.is_open, state + ": the phone is closed")
+		check(view.sim.ambulance_called_s < 0, state + ": no call went out")
+		_drop(view)
