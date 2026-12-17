@@ -446,7 +446,7 @@ func injure(forklift: Forklift) -> void:
 	ambulance_called_s = -1
 	forklift.injuries += 1
 	_log("DRIVER_INJURED", {"forklift_id": forklift.id})
-	notices.append("Forklift %d's driver is hurt! Click the HOSPITAL to call an ambulance (%d cr)" % [forklift.id + 1, config.ambulance_cost])
+	notices.append("Forklift %d's driver is hurt! Dial 112 (H) for an ambulance (%d cr)" % [forklift.id + 1, config.ambulance_cost])
 
 
 func call_ambulance() -> bool:
@@ -472,7 +472,7 @@ func start_theft(door_id: int) -> void:
 	theft_started_s = now
 	police_called_s = -1
 	_log("THEFT_STARTED", {"door_id": door_id})
-	notices.append("Thieves in the yard at EXIT %d! Click the POLICE station (%d cr)" % [door_id + 1, config.police_cost])
+	notices.append("Thieves in the yard at EXIT %d! Dial 110 (H) for the police (%d cr)" % [door_id + 1, config.police_cost])
 
 
 func call_police() -> bool:
@@ -621,7 +621,7 @@ func start_fire(door: DockDoor) -> void:
 	brigade_called_s = -1
 	fires += 1
 	_log("FIRE_STARTED", {"door_id": door.id, "inbound": door.inbound})
-	notices.append("FIRE at the %s door! Click the FIRE STATION to call the fire brigade (%d cr)" % [door_name(door), config.fire_call_cost])
+	notices.append("FIRE at the %s door! Dial 112 (H) for the fire brigade (%d cr)" % [door_name(door), config.fire_call_cost])
 
 
 ## Pays the fire brigade, whose engine drives from the fire station and puts the fire out.
