@@ -4,13 +4,14 @@ extends Node3D
 ## Move the node and it walks or runs by itself, turned the way it goes; the pose (Pose) sets what the arms and
 ## legs do on top of that: carry a load, read a tablet, talk, sit at a wheel.
 
-enum Pose { NONE, CARRY, READ, TALK, SIT, SIT_FLOOR }
+enum Pose { NONE, CARRY, READ, TALK, SIT, SIT_FLOOR, HANDS_UP }
 
 const PICKER := "order-picker-base"
 const APPRENTICE := "warehouse-apprentice-base"
 const SUPERVISOR := "shift-supervisor-base"
 const POLICE := "police-officer"
 const FIREFIGHTER := "firefighter"
+const THIEF := "egg-poacher"  ## the thieves; its file has no animations either
 const PARAMEDIC := "paramedic"
 const PATROLLER := "piste-patroller"  ## the ambulance's second medic, in rescue red
 const STRIDE := 1.5  ## metres a second the Walk animation shows
@@ -38,7 +39,7 @@ func _setup(kind: String, size: float) -> void:
 	add_child(model)
 	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		(part.mesh.surface_get_material(0) as BaseMaterial3D).vertex_color_use_as_albedo = true  # its own colours
-	if kind == FIREFIGHTER:
+	if kind == FIREFIGHTER or kind == THIEF:
 		_lend_animations(model)
 	_anim = model.find_children("*", "AnimationPlayer", true, false)[0]
 	for clip: String in ["Idle", "Walk", "Run"]:
@@ -50,7 +51,7 @@ func _setup(kind: String, size: float) -> void:
 	(model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D).add_child(limbs)
 
 
-## The firefighter's file has no animations: they move like the police officer, who has the same skeleton.
+## The firefighter's and the thief's files have no animations: they move like the police officer, who has the same skeleton.
 static func _lend_animations(model: Node3D) -> void:
 	var lender := Models.scene("res://assets/models/people/%s.glb" % POLICE)
 	var player := AnimationPlayer.new()
@@ -123,6 +124,12 @@ class Limbs:
 				_turn("RightArm", Vector3(-38.0 + 8.0 * sin(t * 2.1), 0, -10))
 				_turn("RightForeArm", Vector3(-72.0 + 20.0 * sin(t * 4.3), 25.0 * sin(t * 2.7), 0))
 				_turn("Head", Vector3(5.0 * sin(t * 3.4), 8.0 * sin(t * 1.1), 0))
+			Pose.HANDS_UP:  # both upper arms out and up, the forearms straight up
+				_turn("LeftArm", Vector3(0, 0, 75.0 + 4.0 * sin(t * 3.1)))
+				_turn("RightArm", Vector3(0, 0, -75.0 - 4.0 * sin(t * 3.1)))
+				_turn("LeftForeArm", Vector3(0, 0, 80.0))
+				_turn("RightForeArm", Vector3(0, 0, -80.0))
+				_turn("Head", Vector3(-6, 0, 0))
 			Pose.SIT, Pose.SIT_FLOOR:
 				var floor := _shown == Pose.SIT_FLOOR
 				for side: String in ["Left", "Right"]:

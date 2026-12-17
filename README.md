@@ -330,7 +330,9 @@ plays their Idle, Walk and Run animations and adds the poses (carry, read, talk,
 The two police officers and the two firefighters (`firefighter.glb`, whose file names no author or licence and has no
 animations, so it borrows the officer's) belong to `scripts/view/emergency_crew.gd`, and so do the ambulance's paramedic
 and patroller, who walk in through the nearest dock door to a hurt driver and stay with them while they are treated;
-the train's, the fire engine's, the ambulance's and the police car's wheels, doors and coupling rods move in `scripts/view/wheeled_model.gd`.
+the two thieves (`egg-poacher.glb`, supplied by the player; the file names no author, source or licence and has no
+animations either, so it borrows the officer's too) are in `scripts/view/responders.gd`, which also plays the arrest and
+the getaway; the train's, the fire engine's, the ambulance's and the police car's wheels, doors and coupling rods move in `scripts/view/wheeled_model.gd`.
 
 ## Sound and music
 

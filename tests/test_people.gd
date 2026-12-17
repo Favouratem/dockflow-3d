@@ -3,7 +3,7 @@ extends "res://tests/suite.gd"
 
 
 func test_every_model_has_its_animations_and_bones() -> void:
-	for kind: String in [Worker.PICKER, Worker.APPRENTICE, Worker.SUPERVISOR, Worker.POLICE, Worker.FIREFIGHTER, Worker.PARAMEDIC, Worker.PATROLLER]:
+	for kind: String in [Worker.PICKER, Worker.APPRENTICE, Worker.SUPERVISOR, Worker.POLICE, Worker.FIREFIGHTER, Worker.PARAMEDIC, Worker.PATROLLER, Worker.THIEF]:
 		var worker := Worker.make(kind)
 		var player: AnimationPlayer = worker.find_children("*", "AnimationPlayer", true, false)[0]
 		for clip: String in ["Idle", "Walk", "Run"]:
@@ -47,3 +47,101 @@ func test_the_medics_walk_their_path_out_and_back() -> void:
 	check(crew.aboard and not crew.people[0].visible)
 	crew.free()
 	van.free()
+
+
+const CALM := {"door_failure_mtbf_s": 100000000, "forklift_failure_mtbf_s": 100000000,
+	"weather_clear_mean_s": 100000000, "fire_mtbf_s": 100000000, "theft_mtbf_s": 100000000, "injury_mtbf_s": 100000000}
+
+
+## A simulation with a theft at exit door 0 and the police called, and the responders watching it.
+func _theft_scene() -> Array:
+	var o := {"seed": 3, "events_enabled": true}
+	o.merge(CALM, true)
+	var sim := Simulation.new(ScenarioConfig.make(o))
+	sim.credits = 500
+	sim.start_theft(0)
+	sim.call_police()
+	var world := WorldMap.new()
+	world.build(sim.layout)
+	var responders := Responders.new()
+	responders.setup(sim.layout, world)
+	return [sim, responders, world]
+
+
+func _drop_scene(scene: Array) -> void:
+	(scene[1] as Responders).free()
+	(scene[2] as WorldMap).free()
+
+
+func _run(responders: Responders, sim: Simulation, seconds: float) -> void:
+	for i in int(seconds / 0.05):
+		responders.sync(sim, 0.0, 60.0, 0.05)
+
+
+func test_caught_thieves_are_led_to_the_car() -> void:
+	var scene := _theft_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	_run(responders, sim, 2.0)
+	check(responders.thief_phase == "stealing" and responders.thieves.size() == 2, "they steal while the police come")
+	check(responders.thieves[0].visible and responders.van.visible)
+	# the police arrive mid-way, wherever the thieves stand
+	sim.now = sim.police_arrive_s
+	sim._help_arrives()
+	responders.sync(sim, 0.0, 60.0, 0.05)
+	check(responders.thief_phase == "caught", "caught: " + responders.thief_phase)
+	for thief in responders.thieves:
+		check(thief.pose == Worker.Pose.HANDS_UP, "hands up")
+	var seen := {}
+	for i in 400:
+		responders.sync(sim, 0.0, 60.0, 0.05)
+		seen[responders.thief_phase] = true
+	check(seen.has("led"), "they were led to the car")
+	check(seen.has("aboard"), "they got in")
+	check(responders.thief_phase == "" and responders.police.progress <= 0.0, "the car is home again: " + responders.thief_phase)
+	for thief in responders.thieves:
+		check(not thief.visible, "no thief on the road")
+	check(not responders.van.visible)
+	_drop_scene(scene)
+
+
+func test_escaped_thieves_drive_off() -> void:
+	var scene := _theft_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	sim.police_called_s = -1  # nobody called
+	_run(responders, sim, 1.0)
+	var door := responders.van.position
+	check(responders.thief_phase == "stealing")
+	sim.now = sim.theft_started_s + sim.config.theft_max_s
+	sim._help_arrives()
+	check(sim.theft_door < 0 and sim.events[-1].event == "THIEVES_ESCAPED")
+	responders.sync(sim, 0.0, 60.0, 0.05)
+	check(responders.thief_phase == "escaping", "escaping: " + responders.thief_phase)
+	var far := 0.0
+	for i in 600:
+		responders.sync(sim, 0.0, 60.0, 0.05)
+		far = maxf(far, responders.van.position.distance_to(door))
+	check(far > 10.0, "the van drove away from the door")
+	check(not responders.van.visible and responders.thief_phase == "", "and is gone")
+	for thief in responders.thieves:
+		check(not thief.visible)
+	_drop_scene(scene)
+
+
+func test_reset_clears_the_arrest_and_the_carry() -> void:
+	var scene := _theft_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	_run(responders, sim, 1.0)
+	sim.now = sim.police_arrive_s
+	sim._help_arrives()
+	_run(responders, sim, 1.0)
+	check(responders.thief_phase != "")
+	responders.reset()
+	check(responders.thief_phase == "")
+	check(not responders.van.visible)
+	for thief in responders.thieves:
+		check(not thief.visible, "thieves hidden")
+	check(responders.officers.aboard and responders.officers.people[0].visible, "officers home by the car")
+	_drop_scene(scene)

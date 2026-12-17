@@ -7,7 +7,9 @@ extends Node3D
 ## fire engine (FireBrigade) its place follows the simulation's clock, so it arrives exactly when
 ## the simulation says. Two officers (EmergencyCrew) come with the patrol car; a paramedic and a patroller come with
 ## the ambulance and walk in through the nearest dock door to the hurt driver, and back when the treatment is over.
-## The thieves' van stands in the exit yard while a theft goes on.
+## The thieves' van stands in the exit yard while a theft goes on, and two thieves (Worker.THIEF) carry staged pallets
+## to it; when the police come they put their hands up and are led to the patrol car, which drives them off. Thieves who
+## get away run to the van and it drives out of the gate.
 
 const PARK_GAP := 27.0  ## where they stop, from the door wall into the yard (past docked trailers)
 const VAN_GAP := 30.0
@@ -15,7 +17,12 @@ const CRUISER_LENGTH := 5.0
 const AMBULANCE_LENGTH := 6.0
 const SQUEEZE := 1.6  ## the medics pass a docked trailer this far from the door's middle
 const MEDICS_THERE := 0.4  ## the medics reach the driver by this part of the treatment, however far they run
-const ARREST_S := 4.0  ## real seconds the officers spend at the caught thieves' van
+const ARREST_S := 4.5  ## real seconds at normal speed from the police's arrival to the thieves being aboard (the car then drives off)
+const ARREST_FIT := 0.85  ## the officers' walk fits in this part of it
+const LED := 1.4  ## an officer takes hold of a thief within this distance
+const THIEF_WALK := 2.4  ## metres a second a thief walks with a pallet
+const THIEF_RUN := 7.0
+const VAN_SPEED := 11.0
 const REAL := 60.0  ## simulated seconds per real second at normal speed
 
 var layout: TerminalLayout
@@ -26,11 +33,23 @@ var police: Vehicle
 var van: Node3D
 var officers: EmergencyCrew
 var medics: EmergencyCrew
+var thieves: Array[Worker] = []
+var thief_phase := ""  ## "", "stealing", "caught", "led", "aboard" (until the car is home) or "escaping"
 var patient := Vector3.INF  ## where the hurt driver lies (set by SimView each frame)
 var beside := Vector3.INF  ## ... and the middle of their forklift
 var _hurry := 0.0  ## the medics' least pace on this call, per simulated second a real second
 var _arrest := 0.0  ## how long the officers still stay at the van
 var _coming := false  ## the police were on their way in the last frame
+var _theft_seen := false  ## a theft went on in the last frame
+var _beat: Array[int] = [0, 0]  ## each thief's next point on the way between the staging cell and the van
+var _beat_dir: Array[int] = [1, 1]
+var _led: Array[bool] = [false, false]
+var _spots: Array[Vector3] = []  ## where the thieves stood when the police came
+var _fit := 0.0  ## the officers' least pace on this arrest
+var _escape := 0  ## 0 not, 1 the thieves run to the van, 2 the van drives off
+var _route := PackedVector3Array()
+var _along := 0
+var _paths: Array = []  ## the officers' ways: to a thief, and with them to the car's door
 var _hospital_label: Label3D
 var _police_label: Label3D
 var _time := 0.0
@@ -61,6 +80,11 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	van = _make_van()
 	van.visible = false
 	add_child(van)
+	for i in 2:
+		var thief := Worker.make(Worker.THIEF, 1.08)
+		thief.visible = false
+		thieves.append(thief)
+		add_child(thief)
 	_hospital_label = _label("HOSPITAL", _top_of(world.hospital, 30.0))
 	_police_label = _label("POLICE", _top_of(world.police, 20.0))
 	reset()
@@ -74,8 +98,15 @@ func reset() -> void:
 		_flash(v, false)
 		_siren(v, false)
 	van.visible = false
+	for thief in thieves:
+		thief.visible = false
+		thief.pose = Worker.Pose.NONE
+	thief_phase = ""
 	_arrest = 0.0
 	_coming = false
+	_theft_seen = false
+	_escape = 0
+	_led = [false, false]
 	officers.at_home(police.node)
 	medics.at_home(ambulance.node)
 
@@ -125,23 +156,30 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	# The police: to the thieves' van at the exit door.
 	var theft := sim.theft_door >= 0
 	var pol_called := theft and sim.police_called_s >= 0
-	if _coming and not theft and not sim.events.is_empty() and _caught(sim):
-		_arrest = ARREST_S
+	var ended := "" if theft or sim.events.is_empty() else _last_theft_event(sim)
+	if _coming and not theft and ended == "THIEVES_CAUGHT":
+		_begin_arrest()
+	elif _theft_seen and not theft and ended == "THIEVES_ESCAPED":
+		_begin_escape()
 	_coming = pol_called
+	_theft_seen = theft
 	if theft:
 		_arrest = 0.0
-	van.visible = theft or _arrest > 0.0
+		_escape = 0
+	van.visible = theft or _arrest > 0.0 or _escape > 0
 	if theft:
 		var x := layout.cell_to_world(sim.outbound_doors[sim.theft_door].position).x
 		var wall_z := layout.height * TerminalLayout.CELL_SIZE
 		van.position = Vector3(x, 0, wall_z + VAN_GAP)
 		van.rotation.y = 0.0
 		_route_for(police, "theft:%d" % sim.theft_door, 1, x + 5.0, VAN_GAP + 7.0, false)
-	if _arrest > 0.0:  # they stand at the van's doors with it
+		_steal(sim, pace, delta)
+	elif _escape > 0:
+		_escaping(pace, delta)
+	if _arrest > 0.0:  # the officers fetch the thieves and lead them to the car
 		_arrest -= delta * pace
 		_trip(police, true, 1.0, rate, delta, cfg.police_response_s)
-		var spots: Array[Vector3] = [van.position + Vector3(2.2, 0, 1.8), van.position + Vector3(1.6, 0, -3.0)]
-		officers.go_to(police.node, spots, van.position, pace, delta)
+		_arresting(pace, delta)
 	elif pol_called:
 		officers.ride()
 		_trip(police, true, (now - sim.police_called_s) / float(cfg.police_response_s), rate, delta, cfg.police_response_s)
@@ -154,6 +192,8 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 			officers.at_home(police.node)
 	_police_label.modulate = Color8(130, 170, 255) if theft and not pol_called else Color8(225, 235, 255)
 	_police_label.text = "POLICE\nclick: call the police (%d cr)" % cfg.police_cost if theft and not pol_called else "POLICE"
+	if thief_phase == "aboard" and police.progress <= 0.0 and _arrest <= 0.0:
+		thief_phase = ""
 
 
 ## The medics' ways from the ambulance to the hurt driver: along the yard to the nearest dock door on that side,
@@ -190,14 +230,188 @@ func _length(path: Array) -> float:
 	return total
 
 
-## Did the last theft end with an arrest?
-func _caught(sim: Simulation) -> bool:
+## How the last theft ended or began: "THIEVES_CAUGHT", "THIEVES_ESCAPED" or "THEFT_STARTED".
+func _last_theft_event(sim: Simulation) -> String:
 	for i in range(sim.events.size() - 1, -1, -1):
-		if sim.events[i].event == "THIEVES_CAUGHT":
-			return true
-		if sim.events[i].event in ["THIEVES_ESCAPED", "THEFT_STARTED"]:
-			return false
-	return false
+		var event: String = sim.events[i].event
+		if event in ["THIEVES_CAUGHT", "THIEVES_ESCAPED", "THEFT_STARTED"]:
+			return event
+	return ""
+
+
+## The thieves walk between the staging cells nearest the exit door and the van's back doors, a pallet in their arms on
+## the way to the van.
+func _steal(sim: Simulation, pace: float, delta: float) -> void:
+	thief_phase = "stealing"
+	if not thieves[0].visible:
+		for i in 2:
+			thieves[i].visible = true
+			thieves[i].pose = Worker.Pose.NONE
+			thieves[i].position = _cycle(sim, i)[0]
+			_beat[i] = 1
+			_beat_dir[i] = 1
+	for i in 2:
+		var points := _cycle(sim, i)
+		var thief := thieves[i]
+		var target := points[_beat[i]]
+		thief.position = thief.position.move_toward(target, THIEF_WALK * pace * delta)
+		if thief.position.distance_to(target) < 0.01:
+			_beat[i] += _beat_dir[i]
+			if _beat[i] > points.size() - 1:
+				_beat[i] = points.size() - 2
+				_beat_dir[i] = -1
+			elif _beat[i] < 0:
+				_beat[i] = 1
+				_beat_dir[i] = 1
+		thief.pose = Worker.Pose.CARRY if _beat_dir[i] < 0 else Worker.Pose.NONE
+		thief.rest_yaw = 0.0
+
+
+## One thief's beat: the van's back door, out through the hall door's gap, a staging cell. The gap is beside the
+## docked trailer, as the medics' (SQUEEZE).
+func _cycle(sim: Simulation, i: int) -> Array[Vector3]:
+	var door := sim.outbound_doors[sim.theft_door].position
+	var cells: Array = layout.staging_cells.duplicate()
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return Vector2(a - door).length_squared() < Vector2(b - door).length_squared())
+	var cell := door
+	if not cells.is_empty():
+		cell = cells[mini(i, cells.size() - 1)]
+	var wall_z := layout.height * TerminalLayout.CELL_SIZE
+	var gap_x := layout.cell_to_world(door).x + (-SQUEEZE if i == 0 else SQUEEZE)
+	var spot := layout.cell_to_world(cell)
+	spot.y = 0.0
+	var points: Array[Vector3] = [van.position + Vector3((i * 2 - 1) * 0.8, 0, -2.6)]
+	points.append(Vector3(gap_x, 0, wall_z + 2.0))
+	if spot.z < wall_z - 1.0:
+		points.append(Vector3(gap_x, 0, wall_z - 2.0))
+	points.append(spot)
+	return points
+
+
+## The police have come: the thieves stop where they stand with their hands up, and each officer walks to one, then
+## back to the car's door with the thief beside them.
+func _begin_arrest() -> void:
+	if not thieves[0].visible:  # no theft was seen: they stand at the van
+		for i in 2:
+			thieves[i].visible = true
+			thieves[i].position = van.position + Vector3((i * 2 - 1) * 0.8, 0, -2.6)
+	_arrest = ARREST_S
+	thief_phase = "caught"
+	_led = [false, false]
+	_spots = []
+	var wall_z := layout.height * TerminalLayout.CELL_SIZE
+	var paths: Array = []
+	_fit = 0.0
+	for i in 2:
+		var thief := thieves[i]
+		thief.pose = Worker.Pose.HANDS_UP
+		var spot := thief.position
+		_spots.append(spot)
+		var door := _car_door(i)
+		var inside := spot.z < wall_z - 0.5
+		var gap_x := clampf(spot.x, 1.0, layout.width * TerminalLayout.CELL_SIZE - 1.0)
+		var gap: Array[Vector3] = [Vector3(gap_x, 0, wall_z + 2.0), Vector3(gap_x, 0, wall_z - 2.0)]
+		var toward := ((gap[0] if inside else door) - spot)
+		toward.y = 0.0
+		toward = toward.normalized() if toward.length() > 0.01 else Vector3.BACK
+		thief.rest_yaw = atan2(toward.x, toward.z)
+		var path: Array[Vector3] = []
+		if inside:
+			path.append_array(gap)
+		path.append(spot + toward * 0.9)
+		if inside:
+			path.append_array([gap[1], gap[0]])
+		path.append(door)
+		paths.append(path)
+		var total := police.node.position.distance_to(path[0])
+		for k in range(1, path.size()):
+			total += path[k - 1].distance_to(path[k])
+		_fit = maxf(_fit, total / (EmergencyCrew.RUN * ARREST_S * ARREST_FIT))
+	_paths = paths
+
+
+## Where officer i gets in and out of the patrol car.
+func _car_door(i: int) -> Vector3:
+	var at := police.node.position + police.node.basis * Vector3(EmergencyCrew.DOOR.x * (1 - 2 * i), 0, EmergencyCrew.DOOR.z)
+	at.y = 0.0
+	return at
+
+
+func _arresting(pace: float, delta: float) -> void:
+	var eff := pace if pace <= 0.0 else maxf(pace, _fit)
+	officers.follow(police.node, _paths, van.position, eff, delta)
+	var aboard := 0
+	for i in 2:
+		var officer := officers.people[i]
+		var thief := thieves[i]
+		if not thief.visible:
+			aboard += 1
+			continue
+		if not _led[i] and officer.position.distance_to(_spots[i]) < LED:
+			_led[i] = true
+		if _led[i]:
+			var away := (_car_door(i) - _spots[i])
+			away.y = 0.0
+			var behind := officer.position - away.normalized() * 0.9
+			thief.position = thief.position.move_toward(behind, EmergencyCrew.RUN * eff * delta * 1.5)
+			thief.rest_yaw = officer.rotation.y
+			if officer.position.distance_to(_car_door(i)) < 0.05:
+				thief.visible = false
+				thief.pose = Worker.Pose.NONE
+				aboard += 1
+	if _led[0] or _led[1]:
+		thief_phase = "led"
+	if aboard == 2 or _arrest <= 0.0:  # in the car: it drives off with its lights on
+		for thief in thieves:
+			thief.visible = false
+			thief.pose = Worker.Pose.NONE
+		officers.ride()
+		_arrest = 0.0
+		thief_phase = "aboard"
+
+
+## The thieves got away: they run to the van, which drives out of the gate.
+func _begin_escape() -> void:
+	_escape = 1
+	thief_phase = "escaping"
+	for thief in thieves:
+		thief.pose = Worker.Pose.NONE
+
+
+func _escaping(pace: float, delta: float) -> void:
+	thief_phase = "escaping"
+	var eff := pace if pace <= 0.0 else maxf(pace, 1.0)
+	if _escape == 1:
+		var left := 0
+		for i in 2:
+			var thief := thieves[i]
+			if not thief.visible:
+				continue
+			var back := van.position + Vector3((i * 2 - 1) * 0.4, 0, -1.9)
+			thief.pose = Worker.Pose.NONE
+			thief.position = thief.position.move_toward(back, THIEF_RUN * eff * delta)
+			if thief.position.distance_to(back) < 0.05:
+				thief.visible = false
+			else:
+				left += 1
+		if left == 0:
+			var gate := Surroundings.gate(layout, 1)
+			_route = PackedVector3Array([van.position, Vector3(gate.x, 0, van.position.z), gate, Vector3(gate.x, 0, gate.z + 40.0)])
+			_along = 1
+			_escape = 2
+	else:
+		var target := _route[_along]
+		var heading := target - van.position
+		if heading.length() > 0.01:
+			van.rotation.y = lerp_angle(van.rotation.y, atan2(heading.x, heading.z), minf(1.0, 8.0 * delta))
+		van.position = van.position.move_toward(target, VAN_SPEED * eff * delta)
+		if van.position.distance_to(target) < 0.01:
+			_along += 1
+			if _along >= _route.size():
+				_escape = 0
+				van.visible = false
+				thief_phase = ""
 
 
 ## Drives a vehicle out while called (progress from the call time), and home when the job is over.
