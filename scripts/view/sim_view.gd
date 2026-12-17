@@ -685,7 +685,7 @@ func _update_door_labels() -> void:
 
 func _jam_text(label: Label3D, door: DockDoor) -> void:
 	if door.burning:
-		label.text += "\nFIRE!" + ("  (call the FIRE STATION)" if sim.brigade_called_s < 0 else "  (brigade coming)")
+		label.text += "\nFIRE!" + ("  (dial 112)" if sim.brigade_called_s < 0 else "  (brigade coming)")
 		label.modulate = Color8(255, 120, 40)
 		return
 	if door.is_jammed:

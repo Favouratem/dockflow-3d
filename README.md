@@ -8,7 +8,7 @@ A shift runs from 06:00 to 14:00. Trucks bring pallets to the four delivery door
 exit door of its route before that route's truck leaves. Forklifts do the carrying, their batteries run down,
 doors jam and forklifts break down. Loaded pallets earn credits, which pay for charging, repairs and the market.
 New in 3D: the weather changes during the shift (rain drains batteries faster, snow jams doors more often),
-and once you have more than 50 credits a dock door can catch fire; click the FIRE STATION to send its fire engine.
+and once you have more than 50 credits a dock door can catch fire; dial 112 on the emergency phone (H) or click the FIRE STATION to send its fire engine.
 The grade (0 to 3 stars) counts the on-time rate and the trucks still waiting at 14:00, as in the 2D game.
 
 ## Run
@@ -82,6 +82,7 @@ screen has a Replay button for the shift just played.
 | Click the FIRE STATION while a door burns | Call the fire brigade (40 cr): the engine drives over and puts the fire out |
 | Click the HOSPITAL when a driver is hurt | Call an ambulance (30 cr): a stand-in driver takes over after the paramedics |
 | Click the POLICE station when thieves are in the yard | Call the police (30 cr): the patrol car catches them |
+| H, or the Phone button | The emergency phone (German numbers): dial 110 for the police; dial 112, then 1 Feuer (fire brigade) or 2 Rettungsdienst (ambulance). Digits type the number, Enter calls, Backspace deletes, Esc hangs up and closes it. The buildings stay clickable as well; the prices are the same |
 | B | Send the selected forklift's driver on break now |
 | J | Slide the view to the last alert (fire, jam, breakdown, hurt driver, thieves) |
 | G | Follow the selected forklift (pan to stop) |
@@ -358,7 +359,7 @@ when they get away. In `sounds.json` these entries name their original file (`fi
 first minute of the long ambience recordings. Still to be made: the warehouse hum, the fire, the fire alarm, the
 hose, the alarms, beeper, bell, chime, night ambience and a separate shift track.
 
-`tools/generate_audio.py` makes them, with Higgsfield or files from anywhere. It needs ffmpeg, numpy and requests.
+`tools/generate_audio.py` makes them, with Higgsfield or files from anywhere. It needs ffmpeg, numpy and requests. `tools/make_phone_sounds.py` makes the phone's own sounds (keys, ring, pick-up) without any service.
 
 ```
 python tools/generate_audio.py list                     # what is there, what is missing

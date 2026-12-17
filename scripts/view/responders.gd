@@ -79,6 +79,8 @@ class Vehicle:
 	var lights: Array[OmniLight3D] = []
 	var lenses: Array[StandardMaterial3D] = []
 	var siren: AudioStreamPlayer3D
+	var siren_on := false
+	var siren_starts := 0  ## how often the siren was switched on (tests)
 
 
 func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
@@ -159,6 +161,10 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		_last_patient = patient
 		_last_kind = patient_kind
 	if amb_called:
+		if carrying or _loaded:  # a new call while the last patient is still on the way: that trip is over
+			carrying = false
+			_loaded = false
+			stretcher.visible = false
 		_trip(ambulance, true, (now - sim.ambulance_called_s) / float(cfg.ambulance_response_s), rate, delta, cfg.ambulance_response_s)
 		if ambulance.progress >= 1.0 and patient != Vector3.INF:
 			var paths := _medic_paths(sim)
@@ -181,10 +187,8 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		_flash(ambulance, true)
 	else:
 		_trip(ambulance, false, 0.0, rate, delta, cfg.ambulance_response_s)
-		if _loaded:
-			_siren(ambulance, ambulance.progress > 0.0)
-			if ambulance.progress <= 0.0:
-				_loaded = false
+		if _loaded and ambulance.progress <= 0.0:
+			_loaded = false
 		if ambulance.progress <= 0.0:
 			medics.at_home(ambulance.node)
 	_treating = amb_called
@@ -193,7 +197,7 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	# The police: to the thieves' van at the exit door.
 	var theft := sim.theft_door >= 0
 	var pol_called := theft and sim.police_called_s >= 0
-	var ended := "" if theft or sim.events.is_empty() else _last_theft_event(sim)
+	var ended := _last_theft_event(sim) if _theft_seen and not theft else ""
 	if _coming and not theft and ended == "THIEVES_CAUGHT":
 		_begin_arrest()
 	elif _theft_seen and not theft and ended == "THIEVES_ESCAPED":
@@ -308,7 +312,7 @@ func _last_theft_event(sim: Simulation) -> String:
 ## the way to the van.
 func _steal(sim: Simulation, pace: float, delta: float) -> void:
 	thief_phase = "stealing"
-	if not thieves[0].visible:
+	if not (thieves[0].visible and thieves[1].visible):
 		for i in 2:
 			thieves[i].visible = true
 			thieves[i].pose = Worker.Pose.NONE
@@ -501,7 +505,7 @@ func _trip(v: Vehicle, called: bool, out_progress: float, rate: float, delta: fl
 	_place(v, v.progress, called)
 	var moving := v.progress > 0.0 and v.progress < 1.0
 	_flash(v, v.progress > 0.0)
-	_siren(v, moving and called)
+	_siren(v, moving and (called or (v == ambulance and _loaded)))  # the drive home with the patient keeps its siren
 
 
 ## Home -> the main roads -> the yard gate on the scene's side -> the scene in the yard.
@@ -565,6 +569,9 @@ func _flash(v: Vehicle, on: bool) -> void:
 
 
 func _siren(v: Vehicle, on: bool) -> void:
+	if on and not v.siren_on:
+		v.siren_starts += 1
+	v.siren_on = on
 	if v.siren != null and v.siren.playing != on:
 		v.siren.playing = on
 

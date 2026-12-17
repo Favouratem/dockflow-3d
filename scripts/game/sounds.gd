@@ -99,6 +99,12 @@ func play(key: String) -> void:
 	_players[key].play()
 
 
+## Stops a one-shot that is playing (the phone's ring when the call ends).
+func stop(key: String) -> void:
+	if _players.has(key):
+		(_players[key] as AudioStreamPlayer).stop()
+
+
 ## Fades an ambience loop to a level from 0 (stopped) to 1 (its full level).
 func set_level(key: String, level: float) -> void:
 	if not has(key):

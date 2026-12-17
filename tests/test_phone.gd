@@ -194,3 +194,29 @@ func test_the_phone_is_put_away_on_pause_market_and_the_end() -> void:
 		check(not view.hud.phone.is_open, state + ": the phone is closed")
 		check(view.sim.ambulance_called_s < 0, state + ": no call went out")
 		_drop(view)
+
+
+func test_the_dispatcher_does_not_promise_help_nobody_needs() -> void:
+	var view := _view()
+	var phone := view.hud.phone
+	phone.open_phone()
+	for k in ["1", "1", "2", "call", "rettung"]:
+		phone.press(k)
+	check(not phone.german_text().contains("kommt") and not phone.english_text().contains("sending"), phone.german_text())
+	check(phone.reply_text() == "Nobody is hurt: the ambulance stays at the hospital", phone.reply_text())
+	check(view.sim.ambulance_called_s < 0)
+	_drop(view)
+
+
+func test_112_feuer_calls_the_fire_brigade() -> void:
+	var view := _view()
+	view.sim.credits = 100
+	view.sim.start_fire(view.sim.inbound_doors[1])
+	var phone := view.hud.phone
+	phone.open_phone()
+	for k in ["1", "1", "2", "call"]:
+		phone.press(k)
+	phone.press("feuer")
+	check(view.sim.brigade_called_s >= 0, "the brigade was sent")
+	check(phone.reply_text().begins_with("The fire engine is on its way"), phone.reply_text())
+	_drop(view)

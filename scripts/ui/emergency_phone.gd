@@ -84,12 +84,12 @@ func open_phone() -> void:
 	is_open = true
 	visible = true
 	_clear()
-	_play("phone_pickup")
 
 
 func close_phone() -> void:
 	is_open = false
 	visible = false
+	_stop("phone_ring")
 	_clear()
 
 
@@ -106,6 +106,14 @@ func reply_text() -> String:
 	return _reply.text
 
 
+func german_text() -> String:
+	return _german.text
+
+
+func english_text() -> String:
+	return _english.text
+
+
 ## key: "0".."9", "call", "hangup", "back", "feuer", "rettung".
 func press(key: String) -> void:
 	if key.length() == 1 and key >= "0" and key <= "9":
@@ -118,6 +126,7 @@ func press(key: String) -> void:
 		_forget_call()
 		_play("phone_key")
 	elif key == "hangup":
+		_stop("phone_ring")
 		_clear()
 	elif key == "call":
 		_call()
@@ -136,6 +145,7 @@ func answer(text: String) -> void:
 func _call() -> void:
 	var line := PhoneDial.dial(_number)
 	_play("phone_ring")
+	_play("phone_pickup")  # the dispatcher picks up
 	_german.text = line.de
 	_english.text = line.en
 	_reply.text = ""
@@ -146,8 +156,8 @@ func _call() -> void:
 
 func _order(service: String) -> void:
 	_asking = false
-	_german.text = "Wir schicken Hilfe." if service == "fire" else "Der Rettungswagen kommt."
-	_english.text = "We are sending the fire engine." if service == "fire" else "We are sending the ambulance."
+	_german.text = "Verstanden, wir prüfen das."  # what is sent is said in the reply: only SimView knows
+	_english.text = "Understood, we are checking."
 	call_requested.emit(service)
 
 
@@ -168,6 +178,11 @@ func _show() -> void:
 	_display.text = _number if _number != "" else "-"
 	_choices.visible = _asking
 	update_minimum_size()  # the Hud's offsets make it grow left and up from its corner
+
+
+func _stop(key: String) -> void:
+	if sounds != null and is_instance_valid(sounds):
+		sounds.stop(key)
 
 
 func _play(key: String) -> void:

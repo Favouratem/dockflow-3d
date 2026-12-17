@@ -216,9 +216,38 @@ func test_the_medics_carry_the_driver_to_the_ambulance() -> void:
 			break
 	check(seen)
 	check(responders.medics.aboard and not responders.carrying and not responders.stretcher.visible, "loaded")
-	check(responders.ambulance.progress == 1.0 or responders.ambulance.progress > 0.0)
+	check(responders._loaded, "the patient is aboard")
+	check(responders.ambulance.progress == 1.0, "still at the scene when loaded: %f" % responders.ambulance.progress)
 	_run(responders, sim, 2.0)
 	check(responders.ambulance.progress < 1.0, "the ambulance drives home")
+	var starts := responders.ambulance.siren_starts
+	check(responders.ambulance.siren_on, "the siren is on for the drive home")
+	_run(responders, sim, 0.5)
+	check(responders.ambulance.progress > 0.0)
+	check(responders.ambulance.siren_on and responders.ambulance.siren_starts == starts, "the siren is started once, not every frame: %d -> %d, progress %f loaded %s" % [starts, responders.ambulance.siren_starts, responders.ambulance.progress, responders._loaded])
 	_run(responders, sim, 400.0)
 	check(responders.ambulance.progress <= 0.0 and responders.medics.aboard)
+	_drop_scene(scene)
+
+
+func test_a_new_call_clears_the_last_carry() -> void:
+	var scene := _injury_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	responders.carrying = true
+	responders._loaded = true
+	responders.stretcher.visible = true
+	_run(responders, sim, 0.1)  # the ambulance is called (amb_called)
+	check(not responders.carrying and not responders._loaded and not responders.stretcher.visible, "cleared")
+	_drop_scene(scene)
+
+
+func test_a_new_theft_shows_both_thieves() -> void:
+	var scene := _theft_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	responders.thieves[0].visible = true  # one left over from the last theft
+	responders.thieves[1].visible = false
+	_run(responders, sim, 0.1)
+	check(responders.thieves[0].visible and responders.thieves[1].visible, "both thieves are there")
 	_drop_scene(scene)
