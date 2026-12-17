@@ -259,7 +259,7 @@ func test_the_fleet_panel_texts() -> void:
 	var hurt := sim.forklifts[1]
 	sim.injure(hurt)
 	check(FleetPanel.task_text(sim, hurt)[0] == "Stopped: driver hurt")
-	check(FleetPanel.health_text(sim, hurt)[0] == "Injured: call HOSPITAL")
+	check(FleetPanel.health_text(sim, hurt)[0] == "Injured: dial 112")
 	check(FleetPanel.driver_text(sim, hurt)[0] == "Off: hurt")
 	sim.credits = 100
 	sim.call_ambulance()

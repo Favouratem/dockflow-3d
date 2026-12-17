@@ -19,6 +19,7 @@ extends Node
 ##   click a jammed door: repair it        M or click the MARKET kiosk: the market (1, 2, 3 buy)
 ##   click the FIRE STATION while a door burns: call the fire brigade (FireBrigade drives it)
 ##   click the HOSPITAL when a driver is hurt, the POLICE when thieves are in the yard (Responders)
+##   H the emergency phone (Hud.phone): 110 the police, 112 fire or ambulance; the click does the same
 ##   B send the selected forklift's driver on break     J jump to the last alert   G follow the forklift
 ##   P / Space pause    1 2 3 speed    D forklift rule    A automatic doors    R restart    Esc menu
 ##   In the tutorial: Enter next step, Tab skip.
@@ -108,6 +109,8 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 	hud.market_closed.connect(_close_market)
 	hud.manager_answered.connect(_on_manager_answer)
 	hud.resume_pressed.connect(func() -> void: paused = false)
+	hud.phone.sounds = sounds
+	hud.phone.call_requested.connect(func(service: String) -> void: hud.phone.answer(call_service(service)))
 	for r in TerminalView.ROUTES:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = r.colour
@@ -127,6 +130,7 @@ func setup(terminal_layout: TerminalLayout, terminal_view: TerminalView, truck_t
 ## carry ({credits, upgrades} from the campaign's day before), replay (a Replays file's data).
 func start(shift_options: Dictionary) -> void:
 	_close_log()
+	_hang_up()
 	options = shift_options.duplicate()
 	demo = options.get("demo", false)
 	difficulty = options.get("difficulty", "normal")
@@ -348,6 +352,7 @@ func truck_word() -> String:
 ## Leaves the shift for the menu: the log is closed and the scene keeps running as the demo.
 func leave() -> void:
 	_close_log()
+	_hang_up()
 	paused = false
 	market_open = false
 	fleet_open = false
@@ -712,6 +717,8 @@ func _after_input() -> void:
 
 func _key(event: InputEventKey) -> bool:
 	var key := event.keycode
+	if hud != null and hud.phone != null and hud.phone.is_open and _phone_key(key):
+		return true
 	if market_open:
 		match key:
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
@@ -812,6 +819,8 @@ func _key(event: InputEventKey) -> bool:
 				say("Select a forklift first, then G follows it")
 		KEY_M:
 			_open_market()
+		KEY_H when responders != null:
+			toggle_phone()
 		KEY_R:
 			restart()
 		KEY_ESCAPE:
@@ -819,6 +828,45 @@ func _key(event: InputEventKey) -> bool:
 		_:
 			return false
 	return true
+
+
+## The emergency phone is open: it takes the digits, Enter, Backspace and Esc (and F or R once 112 asks).
+func _phone_key(key: Key) -> bool:
+	var phone := hud.phone
+	if key >= KEY_0 and key <= KEY_9:
+		phone.press(str(key - KEY_0))
+	elif key >= KEY_KP_0 and key <= KEY_KP_9:
+		phone.press(str(key - KEY_KP_0))
+	elif key == KEY_ENTER or key == KEY_KP_ENTER:
+		phone.press("call")
+	elif key == KEY_BACKSPACE:
+		phone.press("back")
+	elif key == KEY_ESCAPE or key == KEY_H:
+		phone.close_phone()
+	elif key == KEY_F and phone.choices_visible():
+		phone.press("feuer")
+	elif key == KEY_R and phone.choices_visible():
+		phone.press("rettung")
+	else:
+		return false
+	return true
+
+
+## The phone is put away (a new shift, the menu).
+func _hang_up() -> void:
+	if hud != null and hud.phone != null:
+		hud.phone.close_phone()
+
+
+## H or the phone button: the emergency phone opens, or closes. Only in a live shift where there are
+## emergencies to call (the hall), never in a replay, the demo or after the shift.
+func toggle_phone() -> void:
+	if hud == null or hud.phone == null:
+		return
+	if hud.phone.is_open:
+		hud.phone.close_phone()
+	elif responders != null and sim != null and not demo and replay.is_empty() and not sim.finished and not market_open and not paused:
+		hud.phone.open_phone()
 
 
 func _click(screen: Vector2) -> void:
@@ -840,7 +888,7 @@ func _click(screen: Vector2) -> void:
 		_call_police()
 		return
 	if door != null and door.burning:
-		say("%s is on fire! Click the FIRE STATION to call the fire brigade (%d cr)" % [sim.door_name(door), sim.config.fire_call_cost])
+		say("%s is on fire! Dial 112 (H) for the fire brigade (%d cr)" % [sim.door_name(door), sim.config.fire_call_cost])
 		return
 	if door != null and door.is_jammed:
 		_repair(door)
@@ -975,43 +1023,57 @@ func _repair(door: DockDoor) -> void:
 		say("Repairing %s costs %d credits, you have %d" % [door_name, cost, sim.credits])
 
 
+## Calls a service, from a click on its building or from the phone: "fire", "ambulance" or "police".
+## Sends it when it is needed and not called yet and the credits cover it; returns what is said
+## either way ("" when this view may not call: a replay, the demo or a finished shift).
+func call_service(service: String) -> String:
+	if sim == null or demo or not replay.is_empty() or sim.finished:
+		return ""
+	clear_selection()
+	match service:
+		"fire":
+			if sim.fire_door == null:
+				return "No fire: the fire brigade stays at the station"
+			if sim.brigade_called_s >= 0:
+				return "The fire engine is on its way to %s" % sim.door_name(sim.fire_door)
+			if sim.act("brigade"):
+				sounds.play("pass_by")
+				return "The fire engine is on its way to %s" % sim.door_name(sim.fire_door)
+			return "The fire brigade costs %d credits, you have %d" % [sim.config.fire_call_cost, sim.credits]
+		"ambulance":
+			if sim.injured_forklift == null:
+				return "Nobody is hurt: the ambulance stays at the hospital"
+			if sim.ambulance_called_s >= 0:
+				return "The ambulance is on its way"
+			if sim.act("ambulance"):
+				sounds.play("pass_by")
+				return "The ambulance is on its way"
+			return "The ambulance costs %d credits, you have %d" % [sim.config.ambulance_cost, sim.credits]
+		"police":
+			if sim.theft_door < 0:
+				return "No thieves: the police stay at the station"
+			if sim.police_called_s >= 0:
+				return "The police are on their way"
+			if sim.act("police"):
+				sounds.play("pass_by")
+				return "The police are on their way"
+			return "The police cost %d credits, you have %d" % [sim.config.police_cost, sim.credits]
+	return ""
+
+
 ## The FIRE STATION was clicked: call the fire brigade if a door burns.
 func _call_brigade() -> void:
-	clear_selection()
-	if sim.fire_door == null:
-		say("No fire: the fire brigade stays at the station")
-	elif sim.brigade_called_s >= 0:
-		say("The fire engine is on its way to %s" % sim.door_name(sim.fire_door))
-	elif sim.act("brigade"):
-		sounds.play("pass_by")
-	else:
-		say("The fire brigade costs %d credits, you have %d" % [sim.config.fire_call_cost, sim.credits])
+	say(call_service("fire"))
 
 
 ## The HOSPITAL was clicked: send the ambulance to a hurt driver.
 func _call_ambulance() -> void:
-	clear_selection()
-	if sim.injured_forklift == null:
-		say("Nobody is hurt: the ambulance stays at the hospital")
-	elif sim.ambulance_called_s >= 0:
-		say("The ambulance is on its way")
-	elif sim.act("ambulance"):
-		sounds.play("pass_by")
-	else:
-		say("The ambulance costs %d credits, you have %d" % [sim.config.ambulance_cost, sim.credits])
+	say(call_service("ambulance"))
 
 
 ## The POLICE station was clicked: send a patrol car to the thieves.
 func _call_police() -> void:
-	clear_selection()
-	if sim.theft_door < 0:
-		say("No thieves: the police stay at the station")
-	elif sim.police_called_s >= 0:
-		say("The police are on their way")
-	elif sim.act("police"):
-		sounds.play("pass_by")
-	else:
-		say("The police cost %d credits, you have %d" % [sim.config.police_cost, sim.credits])
+	say(call_service("police"))
 
 
 func _send_on_break(f: Forklift) -> void:
@@ -1056,14 +1118,14 @@ func alert_text() -> String:
 	if sim.injured_forklift != null:
 		var who := "Forklift %d's driver is hurt" % (sim.injured_forklift.id + 1)
 		if sim.ambulance_called_s < 0:
-			return "%s!  Click the HOSPITAL to call an ambulance (%d cr)" % [who, cfg.ambulance_cost]
+			return "%s!  Dial 112 (H) for an ambulance (%d cr)" % [who, cfg.ambulance_cost]
 		if sim.now < sim.ambulance_arrives_s:
 			return "%s: the ambulance arrives in %s" % [who, UiTheme.countdown(sim.ambulance_arrives_s - sim.now)]
 		return "%s: the paramedics are with them (%s)" % [who, UiTheme.countdown(sim.ambulance_arrives_s + cfg.treatment_s - sim.now)]
 	if sim.theft_door >= 0:
 		var where := "Thieves at EXIT %d" % (sim.theft_door + 1)
 		if sim.police_called_s < 0:
-			return "%s!  Click the POLICE station (%d cr), %s before they go" % [where, cfg.police_cost, UiTheme.countdown(sim.theft_started_s + cfg.theft_max_s - sim.now)]
+			return "%s!  Dial 110 (H) for the police (%d cr), %s before they go" % [where, cfg.police_cost, UiTheme.countdown(sim.theft_started_s + cfg.theft_max_s - sim.now)]
 		return "%s: the police arrive in %s" % [where, UiTheme.countdown(sim.police_arrive_s - sim.now)]
 	return ""
 
@@ -1074,7 +1136,7 @@ func fire_text() -> String:
 		return ""
 	var where := sim.door_name(sim.fire_door)
 	if sim.brigade_called_s < 0:
-		return "FIRE at %s!  Click the FIRE STATION to call the brigade (%d cr)" % [where, sim.config.fire_call_cost]
+		return "FIRE at %s!  Dial 112 (H) for the fire brigade (%d cr)" % [where, sim.config.fire_call_cost]
 	if sim.now < sim.brigade_arrives_s:
 		return "FIRE at %s: the fire engine arrives in %s" % [where, UiTheme.countdown(sim.brigade_arrives_s - sim.now)]
 	return "FIRE at %s: the brigade is putting it out (%s)" % [where, UiTheme.countdown(sim.fire_out_s - sim.now)]
@@ -1262,7 +1324,7 @@ func help_lines() -> PackedStringArray:
 			lines.append(("Charge %d  |  repair %d  |  " + ("stuck wagon" if sim is RailSim else "broken crane") + " %d cr") % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
 	elif cfg.events_enabled:
 		lines.append("Charge %d  |  repair %d  |  jammed door %d cr" % [cfg.charge_cost, cfg.repair_cost, cfg.door_repair_cost])
-		lines.append("Click FIRE STATION %d%s cr" % [cfg.fire_call_cost, (" | HOSPITAL %d | POLICE %d" % [cfg.ambulance_cost, cfg.police_cost]) if cfg.emergencies else ""])
+		lines.append("Phone (H): 112 fire %d%s cr" % [cfg.fire_call_cost, (" or ambulance %d | 110 police %d" % [cfg.ambulance_cost, cfg.police_cost]) if cfg.emergencies else ""])
 	if cfg.special_cargo:
 		lines.append("Gold: priority +%d  |  blue: chilled, %d min" % [cfg.priority_bonus, cfg.cold_limit_s / 60])
 	lines.append(("B break  |  " if cfg.breaks_enabled else "") + "J last alert  |  G follow  |  K fleet")

@@ -159,7 +159,7 @@ static func health_text(sim: Simulation, f: Forklift) -> Array:
 	if not f.injured:
 		return ["Healthy", GOOD]
 	if sim.ambulance_called_s < 0:
-		return ["Injured: call HOSPITAL", BAD]
+		return ["Injured: dial 112", BAD]
 	if sim.now < sim.ambulance_arrives_s:
 		return ["Injured: ambulance %s" % UiTheme.countdown(sim.ambulance_arrives_s - sim.now), BAD]
 	return ["Injured: in care %s" % UiTheme.countdown(sim.ambulance_arrives_s + sim.config.treatment_s - sim.now), WARN]

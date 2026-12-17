@@ -241,5 +241,29 @@
     "seconds": 154.2,
     "loop": true,
     "made": "2026-12-15"
+  },
+  "phone_key": {
+    "source": "synthesised",
+    "file": "phone_key.ogg",
+    "prompt": "DTMF-like keypad beep, 0.12 s (synthesised)",
+    "seconds": 0.12,
+    "loop": false,
+    "made": "2026-12-17"
+  },
+  "phone_ring": {
+    "source": "synthesised",
+    "file": "phone_ring.ogg",
+    "prompt": "German ring-back tone, 425 Hz, 1 s on and 4 s off (synthesised)",
+    "seconds": 5.0,
+    "loop": false,
+    "made": "2026-12-17"
+  },
+  "phone_pickup": {
+    "source": "synthesised",
+    "file": "phone_pickup.ogg",
+    "prompt": "Short handset click, 0.05 s (synthesised)",
+    "seconds": 0.05,
+    "loop": false,
+    "made": "2026-12-17"
   }
 }

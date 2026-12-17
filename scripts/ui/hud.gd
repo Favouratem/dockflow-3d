@@ -28,6 +28,7 @@ const DASH_WIDTH := 330.0
 const TOP := 52.0
 const CARD_H := 54.0
 const WAIT_WARNING_S := 15 * 60
+const PHONE_LIFT := 150.0  ## the phone sits this far above the bottom: over the fleet panel
 
 var view: SimView
 var show_fleet := true  ## K
@@ -52,6 +53,8 @@ var _rule: Label
 var _protocol: Label  ## does the shift's best protocol match?
 var _clue: Label
 var manager: ManagerPanel
+var phone: EmergencyPhone  ## H: dial 110 or 112
+var _phone_button: Button
 var _routes: GridContainer
 var _help: Label
 var _selection: Label
@@ -88,6 +91,7 @@ func _ready() -> void:
 	_build_tutorial()
 	_build_overlays()
 	_build_fire_banner()
+	_build_phone()
 	manager = ManagerPanel.new()
 	manager.answered.connect(func(use_it: bool) -> void: manager_answered.emit(use_it))
 	add_child(manager)
@@ -139,6 +143,10 @@ func _build_top() -> void:
 	row.add_child(spacer2)
 	_speed = UiTheme.label("Speed 1x", 20, UiTheme.TEXT, true)
 	row.add_child(_speed)
+	_phone_button = UiTheme.button("Phone", func() -> void: view.toggle_phone(), 16)
+	_phone_button.tooltip_text = "Emergency phone: 110 police, 112 fire brigade or ambulance (H)"
+	_phone_button.visible = false  # only where there are emergencies to call
+	row.add_child(_phone_button)
 
 
 func _build_yard() -> void:
@@ -256,6 +264,22 @@ func _build_fleet() -> void:
 	_fleet.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_fleet.forklift_clicked.connect(func(i: int) -> void: forklift_clicked.emit(i))
 	_fleet.view_all.connect(func() -> void: view.open_fleet())
+
+
+## The emergency phone, bottom right of the view above the fleet panel and left of the dashboard.
+func _build_phone() -> void:
+	phone = EmergencyPhone.new()
+	phone.anchor_left = 1.0
+	phone.anchor_right = 1.0
+	phone.anchor_top = 1.0
+	phone.anchor_bottom = 1.0
+	phone.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	phone.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	phone.offset_right = -(8 + DASH_WIDTH + 8)
+	phone.offset_left = phone.offset_right
+	phone.offset_bottom = -PHONE_LIFT
+	phone.offset_top = phone.offset_bottom
+	add_child(phone)
 
 
 func _build_tutorial() -> void:
@@ -398,6 +422,7 @@ func refresh() -> void:
 		return
 	_weather.text = view.weather_text()
 	_weather.add_theme_color_override("font_color", {Simulation.Weather.RAIN: Color8(140, 185, 255), Simulation.Weather.SNOW: Color8(235, 245, 255)}.get(sim.weather, UiTheme.TEXT_DIM))
+	_phone_button.visible = view.responders != null and view.replay.is_empty() and not view.demo
 	var fire := view.alert_text()
 	_fire_banner.visible = fire != "" and (view.tutorial == null or not view.tutorial.active)
 	if fire != _fire_text.text:

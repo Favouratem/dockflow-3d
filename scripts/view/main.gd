@@ -290,6 +290,11 @@ func _ready() -> void:
 		elif arg == "--crane":
 			sim.credits = maxi(sim.credits, 200)
 			sim.jam_door(sim.inbound_doors[0], 900)
+		elif arg.begins_with("--phone="):  # opens the emergency phone and dials the number
+			sim_view.toggle_phone()
+			for digit in arg.trim_prefix("--phone="):
+				hud.phone.press(digit)
+			hud.phone.press("call")
 		elif arg == "--nohud":
 			hud.modulate.a = 0.0
 	for arg in args:

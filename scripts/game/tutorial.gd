@@ -76,7 +76,7 @@ static var STEPS: Array[Dictionary] = [
 	{"title": "What victory looks like",
 		"text": "At 14:00 your shift is graded. You win with at least one star:\n" + "\n".join(Grading.requirements()) + "\nTrucks left waiting count against you, so keep the yard moving."},
 	{"title": "Your shift",
-		"text": "Finish the shift and aim for 3 stars. Watch the sky: rain drains batteries faster and snow jams doors more often. Once you have over 50 credits a door can catch fire: click the FIRE STATION to send the fire engine (40 cr). P pauses, R restarts the tutorial, Esc goes back to the menu. Good luck!"},
+		"text": "Finish the shift and aim for 3 stars. Watch the sky: rain drains batteries faster and snow jams doors more often. Once you have over 50 credits a door can catch fire: press H, dial 112 and choose Feuer to send the fire engine (40 cr). P pauses, R restarts the tutorial, Esc goes back to the menu. Good luck!"},
 ]
 
 var steps := STEPS  ## HarbourTutorial has its own

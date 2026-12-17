@@ -42,6 +42,9 @@
     {"key": "music_rail_1", "kind": "music", "loop": true, "duration": 180, "level_db": -22, "use": "during a shift at the rail terminal (one of its tracks, picked at random)", "prompt": "Loving You Is Easy - Adelyn Paik", "file": "ES_Loving You Is Easy - Adelyn Paik.mp3"},
     {"key": "music_rail_2", "kind": "music", "loop": true, "duration": 180, "level_db": -22, "use": "during a shift at the rail terminal (one of its tracks, picked at random)", "prompt": "The Unforeseen STEMS MELODY - Siddharth Parashar", "file": "ES_The Unforeseen STEMS MELODY - Siddharth Parashar.mp3"},
     {"key": "music_snow_1", "kind": "music", "loop": true, "duration": 180, "level_db": -22, "use": "during a shift with snow all shift (Christmas)", "prompt": "Christmas Time Again (Instrumental Version) - Roy Edwin Williams", "file": "ES_Christmas Time Again (Instrumental Version) - Roy Edwin Williams.mp3"},
-    {"key": "music_snow_2", "kind": "music", "loop": true, "duration": 180, "level_db": -22, "use": "during a shift with snow all shift (Christmas)", "prompt": "Neon Christmas (Instrumental Version) - OTE", "file": "ES_Neon Christmas (Instrumental Version) - OTE.mp3"}
+    {"key": "music_snow_2", "kind": "music", "loop": true, "duration": 180, "level_db": -22, "use": "during a shift with snow all shift (Christmas)", "prompt": "Neon Christmas (Instrumental Version) - OTE", "file": "ES_Neon Christmas (Instrumental Version) - OTE.mp3"},
+    {"key": "phone_key", "kind": "sfx", "loop": false, "duration": 1, "level_db": -20, "use": "a key of the emergency phone is pressed", "prompt": "DTMF-like keypad beep, 0.12 s (synthesised)"},
+    {"key": "phone_ring", "kind": "sfx", "loop": false, "duration": 5, "level_db": -20, "use": "the emergency phone rings while a call is put through", "prompt": "German ring-back tone, 425 Hz, 1 s on and 4 s off (synthesised)"},
+    {"key": "phone_pickup", "kind": "sfx", "loop": false, "duration": 1, "level_db": -20, "use": "the dispatcher picks up", "prompt": "Short handset click, 0.05 s (synthesised)"}
   ]
 }
