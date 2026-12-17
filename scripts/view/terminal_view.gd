@@ -381,13 +381,26 @@ func add_forklift(cell: Vector2i, number: int) -> Node3D:
 	box.material_override = Models.material(Models.CARDBOARD)
 	box.position = Vector3(0, 0.78, 1.35)
 	load.add_child(box)
-	var driver := Worker.make(Worker.PICKER if number % 2 == 0 else Worker.APPRENTICE, DRIVER_SIZE)
+	forklift.add_child(_seated_driver(Worker.PICKER if number % 2 == 0 else Worker.APPRENTICE))
+	return forklift
+
+
+static func _seated_driver(kind: String) -> Worker:
+	var driver := Worker.make(kind, DRIVER_SIZE)
 	driver.name = "Driver"
 	driver.turns = false
 	driver.pose = Worker.Pose.SIT
 	driver.position = SEAT
-	forklift.add_child(driver)
-	return forklift
+	return driver
+
+
+## A stand-in takes over a forklift whose driver was hurt: the other model sits at the wheel.
+static func swap_driver(forklift: Node3D) -> void:
+	var old: Worker = forklift.get_node("Driver")
+	var other := Worker.APPRENTICE if old.kind == Worker.PICKER else Worker.PICKER
+	forklift.remove_child(old)
+	old.free()
+	forklift.add_child(_seated_driver(other))
 
 
 ## Puts a forklift's driver at the wheel, beside the forklift (a break, a breakdown) or, hurt, on the floor there.

@@ -149,4 +149,76 @@ func test_reset_clears_the_arrest_and_the_carry() -> void:
 	for thief in responders.thieves:
 		check(not thief.visible, "thieves hidden")
 	check(responders.officers.aboard and responders.officers.people[0].visible, "officers home by the car")
+	check(not responders.stretcher.visible and not responders.carrying, "no stretcher after a reset")
+	_drop_scene(scene)
+
+
+func test_the_stand_in_is_someone_else() -> void:
+	var view := TerminalView.new()
+	view.layout = RailLayout.new()
+	for number in 2:
+		var forklift := view.add_forklift(Vector2i(2, 2), number)
+		var before: Worker = forklift.get_node("Driver")
+		var kind := before.kind
+		check(kind != "", "a driver knows its model")
+		TerminalView.swap_driver(forklift)
+		var after: Worker = forklift.get_node("Driver")
+		check(after != before and after.kind != kind, "the other model: %s -> %s" % [kind, after.kind])
+		check(after.kind in [Worker.PICKER, Worker.APPRENTICE])
+		check(after.position == TerminalView.SEAT and after.pose == Worker.Pose.SIT, "seated")
+	view.free()
+
+
+## A simulation with a hurt driver, the ambulance called and arrived, and the medics at the driver's side.
+func _injury_scene() -> Array:
+	var o := {"seed": 3, "events_enabled": true}
+	o.merge(CALM, true)
+	var sim := Simulation.new(ScenarioConfig.make(o))
+	sim.credits = 500
+	sim.injure(sim.forklifts[0])
+	sim.call_ambulance()
+	var world := WorldMap.new()
+	world.build(sim.layout)
+	var responders := Responders.new()
+	responders.setup(sim.layout, world)
+	var cell := sim.layout.cell_to_world(sim.forklifts[0].position)
+	responders.beside = cell
+	responders.patient = cell + Vector3(1.25, 0, 0.2)
+	responders.patient_kind = Worker.APPRENTICE
+	sim.now = sim.ambulance_arrives_s + 20
+	_run(responders, sim, 40.0)
+	return [sim, responders, world]
+
+
+func test_the_medics_carry_the_driver_to_the_ambulance() -> void:
+	var scene := _injury_scene()
+	var sim: Simulation = scene[0]
+	var responders: Responders = scene[1]
+	check(not responders.medics.aboard and not responders.carrying and not responders.stretcher.visible, "treating")
+	sim.now = sim.ambulance_arrives_s + sim.config.treatment_s
+	sim._help_arrives()
+	responders.patient = Vector3.INF  # SimView stops reporting the patient once the injury is over
+	check(sim.injured_forklift == null)
+	responders.sync(sim, 0.0, 60.0, 0.05)
+	check(responders.carrying and responders.stretcher.visible, "the stretcher comes out")
+	var lying := responders.stretcher.get_node("Bed").get_children().filter(func(w: Node) -> bool: return (w as Worker).visible)
+	check(lying.size() == 1 and (lying[0] as Worker).kind == Worker.APPRENTICE, "the hurt driver lies on it")
+	var seen := false
+	for i in 400:
+		responders.sync(sim, 0.0, 60.0, 0.05)
+		if responders.carrying and responders.stretcher.visible and responders.medics.people[0].visible:
+			var mid := (responders.medics.people[0].position + responders.medics.people[1].position) / 2.0
+			mid.y = 0.0
+			check(responders.stretcher.position.distance_to(mid) < 0.01, "between the medics")
+			check(responders.medics.people[0].pose == Worker.Pose.CARRY, "carrying")
+			seen = true
+		if responders.medics.aboard:
+			break
+	check(seen)
+	check(responders.medics.aboard and not responders.carrying and not responders.stretcher.visible, "loaded")
+	check(responders.ambulance.progress == 1.0 or responders.ambulance.progress > 0.0)
+	_run(responders, sim, 2.0)
+	check(responders.ambulance.progress < 1.0, "the ambulance drives home")
+	_run(responders, sim, 400.0)
+	check(responders.ambulance.progress <= 0.0 and responders.medics.aboard)
 	_drop_scene(scene)

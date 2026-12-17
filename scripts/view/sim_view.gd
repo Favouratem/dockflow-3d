@@ -57,6 +57,7 @@ var difficulty := "normal"
 var speed := 1  ## 1, 2 or 4
 var speed_override := 0.0  ## when > 0, simulated seconds per real second (screenshots)
 var paused := false
+var _hurt_seen := -1  ## the forklift whose driver was hurt in the last frame
 var frozen := false  ## stops the clock without the pause screen (screenshots)
 var market_open := false
 var fleet_open := false  ## the fleet dashboard (K): the clock stops while it is open
@@ -202,6 +203,7 @@ func start(shift_options: Dictionary) -> void:
 	traffic.clear()
 	if brigade:
 		brigade.reset()
+	_hurt_seen = -1
 	if responders:
 		responders.reset()
 	if camera_rig:
@@ -269,6 +271,10 @@ func _process(delta: float) -> void:
 			var forklift := terminal.forklifts[sim.forklifts.find(hurt)]
 			responders.patient = (forklift.get_node("Driver") as Node3D).global_position
 			responders.beside = forklift.global_position
+			responders.patient_kind = (forklift.get_node("Driver") as Worker).kind
+		elif _hurt_seen >= 0:  # the injury is over: a stand-in sits down at the wheel
+			TerminalView.swap_driver(terminal.forklifts[_hurt_seen])
+		_hurt_seen = -1 if hurt == null else sim.forklifts.find(hurt)
 		responders.sync(sim, clampf(_acc, 0.0, 1.0), spd, delta)
 	if night:
 		night.sync(sim, clampf(_acc, 0.0, 1.0))

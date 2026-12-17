@@ -17,6 +17,7 @@ const PATROLLER := "piste-patroller"  ## the ambulance's second medic, in rescue
 const STRIDE := 1.5  ## metres a second the Walk animation shows
 const RUN_STRIDE := 3.6
 
+var kind := ""  ## which model it is (PICKER ...)
 var pose := Pose.NONE
 var turns := true  ## faces the way it moves
 var rest_yaw := 0.0  ## ... and this way when it stands (in its parent)
@@ -33,7 +34,8 @@ static func make(kind: String, size := 1.0) -> Worker:
 	return worker
 
 
-func _setup(kind: String, size: float) -> void:
+func _setup(model_kind: String, size: float) -> void:
+	kind = model_kind
 	var model := Models.scene("res://assets/models/people/%s.glb" % kind)
 	model.scale = Vector3.ONE * size
 	add_child(model)

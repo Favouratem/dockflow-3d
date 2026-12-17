@@ -23,6 +23,9 @@ const LED := 1.4  ## an officer takes hold of a thief within this distance
 const THIEF_WALK := 2.4  ## metres a second a thief walks with a pallet
 const THIEF_RUN := 7.0
 const VAN_SPEED := 11.0
+const STRETCHER_LENGTH := 2.0
+const STRETCHER_WIDTH := 0.6
+const STRETCHER_HEIGHT := 0.8  ## the frame's height above the floor
 const REAL := 60.0  ## simulated seconds per real second at normal speed
 
 var layout: TerminalLayout
@@ -37,6 +40,14 @@ var thieves: Array[Worker] = []
 var thief_phase := ""  ## "", "stealing", "caught", "led", "aboard" (until the car is home) or "escaping"
 var patient := Vector3.INF  ## where the hurt driver lies (set by SimView each frame)
 var beside := Vector3.INF  ## ... and the middle of their forklift
+var patient_kind := Worker.PICKER  ## the hurt driver's model (set by SimView with the patient)
+var stretcher: Node3D  ## carries the hurt driver (a Worker named "Patient" lies on it) between the two medics
+var carrying := false  ## the medics are carrying the stretcher to the ambulance
+var _loaded := false  ## the ambulance drives home with the patient aboard (siren on)
+var _treating := false  ## the ambulance was at the scene in the last frame
+var _last_patient := Vector3.INF  ## where the hurt driver lay, when last seen
+var _last_kind := Worker.PICKER
+var _heading := 0.0  ## the way the stretcher faces
 var _hurry := 0.0  ## the medics' least pace on this call, per simulated second a real second
 var _arrest := 0.0  ## how long the officers still stay at the van
 var _coming := false  ## the police were on their way in the last frame
@@ -79,6 +90,9 @@ func setup(terminal: TerminalLayout, world_map: WorldMap) -> void:
 	add_child(officers)
 	medics = EmergencyCrew.make(Worker.PARAMEDIC, Worker.PATROLLER)
 	add_child(medics)
+	stretcher = _make_stretcher()
+	stretcher.visible = false
+	add_child(stretcher)
 	van = _make_van()
 	van.visible = false
 	add_child(van)
@@ -111,6 +125,11 @@ func reset() -> void:
 	_led = [false, false]
 	officers.at_home(police.node)
 	medics.at_home(ambulance.node)
+	stretcher.visible = false
+	carrying = false
+	_loaded = false
+	_treating = false
+	_last_patient = Vector3.INF
 
 
 ## True when a click (ground point or near the label on screen) is on the hospital.
@@ -136,6 +155,9 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 		var side := -1 if cell.z < layout.height * TerminalLayout.CELL_SIZE / 2.0 else 1
 		_route_for(ambulance, "%d:%d" % [hurt.id, side], side, cell.x, PARK_GAP, true)
 	var pace := clampf(rate / REAL, 0.0, 6.0)
+	if patient != Vector3.INF:
+		_last_patient = patient
+		_last_kind = patient_kind
 	if amb_called:
 		_trip(ambulance, true, (now - sim.ambulance_called_s) / float(cfg.ambulance_response_s), rate, delta, cfg.ambulance_response_s)
 		if ambulance.progress >= 1.0 and patient != Vector3.INF:
@@ -146,13 +168,26 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 				person.pose = Worker.Pose.TALK if person.position.distance_to(patient) < 1.6 else Worker.Pose.NONE
 		else:
 			medics.ride()
-	elif not medics.aboard:  # the treatment is over: back to the ambulance first
+	elif not medics.aboard:  # the treatment is over: the medics carry the driver back to the ambulance
+		if _treating and _last_patient != Vector3.INF:
+			_begin_carry()
 		medics.come_back(ambulance.node, maxf(pace, _hurry * rate), delta)
+		if carrying and medics.aboard:  # the van takes the stretcher: off with the patient
+			carrying = false
+			stretcher.visible = false
+			_loaded = true
+		elif carrying:
+			_carry(delta)
 		_flash(ambulance, true)
 	else:
 		_trip(ambulance, false, 0.0, rate, delta, cfg.ambulance_response_s)
+		if _loaded:
+			_siren(ambulance, ambulance.progress > 0.0)
+			if ambulance.progress <= 0.0:
+				_loaded = false
 		if ambulance.progress <= 0.0:
 			medics.at_home(ambulance.node)
+	_treating = amb_called
 	_hospital_label.modulate = Color8(255, 110, 110) if hurt != null and not amb_called else Color8(255, 235, 235)
 	_hospital_label.text = "HOSPITAL\nclick: call an ambulance (%d cr)" % cfg.ambulance_cost if hurt != null and not amb_called else "HOSPITAL"
 	# The police: to the thieves' van at the exit door.
@@ -197,6 +232,33 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	_police_label.text = "POLICE\nclick: call the police (%d cr)" % cfg.police_cost if theft and not pol_called else "POLICE"
 	if thief_phase == "aboard" and police.progress <= 0.0 and _arrest <= 0.0:
 		thief_phase = ""
+
+
+## The injury is over: the stretcher comes out beside the driver's spot.
+func _begin_carry() -> void:
+	carrying = true
+	for worker: Worker in stretcher.get_node("Bed").get_children():
+		worker.visible = worker.kind == _last_kind
+	stretcher.position = Vector3(_last_patient.x, 0, _last_patient.z)
+	stretcher.visible = true
+	var to_van := ambulance.node.position - stretcher.position
+	_heading = atan2(to_van.x, to_van.z)
+	stretcher.rotation.y = _heading
+
+
+## Each frame of the carry: the stretcher sits half way between the medics, facing along their way.
+func _carry(delta: float) -> void:
+	for person in medics.people:
+		person.pose = Worker.Pose.CARRY
+	var mid := (medics.people[0].position + medics.people[1].position) / 2.0
+	mid.y = 0.0
+	var moved := mid - stretcher.position
+	moved.y = 0.0
+	if moved.length() > 0.002:
+		_heading = lerp_angle(_heading, atan2(moved.x, moved.z), minf(1.0, 10.0 * delta))
+	stretcher.position = mid
+	stretcher.rotation.y = _heading
+	stretcher.visible = mid.distance_to(ambulance.node.position) > 1.8  # it slides in behind the van
 
 
 ## The medics' ways from the ambulance to the hurt driver: along the yard to the nearest dock door on that side,
@@ -567,6 +629,34 @@ func _make_van() -> Node3D:
 	_box(root, Vector3(0.95, 2.0, 0.08), Vector3(1.4, 1.4, -1.6), grey)
 	_wheels(root, dark, [-0.6, 2.9], 0.42, 1.0)
 	root.rotation.y = PI
+	return root
+
+
+## A trolley from boxes: frame, mattress and four small wheels, the hurt driver (Worker) lying on it.
+func _make_stretcher() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Stretcher"
+	var steel := Models.material(Color8(170, 175, 182))
+	var mattress := Models.material(Color8(235, 238, 240))
+	var rubber := Models.material(Color8(30, 30, 34))
+	_box(root, Vector3(STRETCHER_WIDTH, 0.06, STRETCHER_LENGTH), Vector3(0, STRETCHER_HEIGHT, 0), steel)
+	_box(root, Vector3(STRETCHER_WIDTH - 0.06, 0.1, STRETCHER_LENGTH - 0.1), Vector3(0, STRETCHER_HEIGHT + 0.08, 0), mattress)
+	for x: float in [-0.25, 0.25]:
+		for z: float in [-0.8, 0.8]:
+			_box(root, Vector3(0.04, STRETCHER_HEIGHT - 0.1, 0.04), Vector3(x, (STRETCHER_HEIGHT - 0.1) / 2.0 + 0.1, z), steel)
+			_box(root, Vector3(0.08, 0.1, 0.1), Vector3(x, 0.05, z), rubber)
+	var bed := Node3D.new()  # lying on its back, head to the rear
+	bed.name = "Bed"
+	bed.position = Vector3(0, STRETCHER_HEIGHT + 0.14, 0.0)
+	root.add_child(bed)
+	for kind: String in [Worker.PICKER, Worker.APPRENTICE]:
+		var lying := Worker.make(kind, TerminalView.DRIVER_SIZE)
+		lying.name = "Patient"
+		lying.turns = false
+		lying.rotation.x = -PI / 2.0
+		lying.position = Vector3(0, 0, 0.7)
+		lying.visible = false
+		bed.add_child(lying)
 	return root
 
 
