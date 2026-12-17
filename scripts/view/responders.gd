@@ -45,6 +45,8 @@ var _beat: Array[int] = [0, 0]  ## each thief's next point on the way between th
 var _beat_dir: Array[int] = [1, 1]
 var _led: Array[bool] = [false, false]
 var _spots: Array[Vector3] = []  ## where the thieves stood when the police came
+var _planned := false  ## the officers' ways are made
+var _door_x := 0.0  ## the theft door's middle (world x)
 var _fit := 0.0  ## the officers' least pace on this arrest
 var _escape := 0  ## 0 not, 1 the thieves run to the van, 2 the van drives off
 var _route := PackedVector3Array()
@@ -170,6 +172,7 @@ func sync(sim: Simulation, frac: float, rate: float, delta: float) -> void:
 	if theft:
 		var x := layout.cell_to_world(sim.outbound_doors[sim.theft_door].position).x
 		var wall_z := layout.height * TerminalLayout.CELL_SIZE
+		_door_x = x
 		van.position = Vector3(x, 0, wall_z + VAN_GAP)
 		van.rotation.y = 0.0
 		_route_for(police, "theft:%d" % sim.theft_door, 1, x + 5.0, VAN_GAP + 7.0, false)
@@ -300,22 +303,30 @@ func _begin_arrest() -> void:
 	thief_phase = "caught"
 	_led = [false, false]
 	_spots = []
+	_planned = false
+	for thief in thieves:
+		thief.pose = Worker.Pose.HANDS_UP
+		_spots.append(thief.position)
+
+
+## The officers' ways, made on the first frame the patrol car stands at the scene (so its door is where they walk
+## back to): through the hall door's gap (beside the docked trailer, as the thieves) to a thief inside, to the thief,
+## and with them to the car.
+func _plan_arrest() -> void:
+	_planned = true
 	var wall_z := layout.height * TerminalLayout.CELL_SIZE
 	var paths: Array = []
 	_fit = 0.0
 	for i in 2:
-		var thief := thieves[i]
-		thief.pose = Worker.Pose.HANDS_UP
-		var spot := thief.position
-		_spots.append(spot)
+		var spot := _spots[i]
 		var door := _car_door(i)
 		var inside := spot.z < wall_z - 0.5
-		var gap_x := clampf(spot.x, 1.0, layout.width * TerminalLayout.CELL_SIZE - 1.0)
+		var gap_x := _door_x + (-SQUEEZE if i == 0 else SQUEEZE)
 		var gap: Array[Vector3] = [Vector3(gap_x, 0, wall_z + 2.0), Vector3(gap_x, 0, wall_z - 2.0)]
 		var toward := ((gap[0] if inside else door) - spot)
 		toward.y = 0.0
 		toward = toward.normalized() if toward.length() > 0.01 else Vector3.BACK
-		thief.rest_yaw = atan2(toward.x, toward.z)
+		thieves[i].rest_yaw = atan2(toward.x, toward.z)
 		var path: Array[Vector3] = []
 		if inside:
 			path.append_array(gap)
@@ -339,6 +350,8 @@ func _car_door(i: int) -> Vector3:
 
 
 func _arresting(pace: float, delta: float) -> void:
+	if not _planned:
+		_plan_arrest()
 	var eff := pace if pace <= 0.0 else maxf(pace, _fit)
 	officers.follow(police.node, _paths, van.position, eff, delta)
 	var aboard := 0

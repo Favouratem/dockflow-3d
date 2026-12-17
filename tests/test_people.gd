@@ -93,11 +93,16 @@ func test_caught_thieves_are_led_to_the_car() -> void:
 	for thief in responders.thieves:
 		check(thief.pose == Worker.Pose.HANDS_UP, "hands up")
 	var seen := {}
+	var by_the_door := false
 	for i in 400:
+		var left: float = responders._arrest
 		responders.sync(sim, 0.0, 60.0, 0.05)
 		seen[responders.thief_phase] = true
+		if responders.thief_phase == "aboard" and left > 0.3:
+			by_the_door = true  # the thieves got in with the arrest time to spare: the officers reached the car's door
 	check(seen.has("led"), "they were led to the car")
 	check(seen.has("aboard"), "they got in")
+	check(by_the_door, "they were aboard by the officers reaching the car, not by the timer")
 	check(responders.thief_phase == "" and responders.police.progress <= 0.0, "the car is home again: " + responders.thief_phase)
 	for thief in responders.thieves:
 		check(not thief.visible, "no thief on the road")
